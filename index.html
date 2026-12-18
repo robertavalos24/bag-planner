@@ -45,7 +45,8 @@
 
 <div id="ltW"><h3>Leather</h3>
 <div class="lts" id="ltypes"></div>
-<p class="tip" id="ltNote"></p></div>
+<p class="tip" id="ltNote"></p>
+<button id="leathersOpen" class="lopen">See all eight leathers up close</button></div>
 <h3>Colour</h3>
 <div class="sw" id="colors"></div>
 
@@ -112,6 +113,12 @@
 <div id="patBody"></div>
 <p class="note">Swatch first: thread and leather vary, so punch a test piece and print the 50 mm check square before cutting good hide.</p>
 </div></section>
+<dialog id="leathers" aria-labelledby="lh"><div class="lin">
+<div class="lhead"><div><h2 id="lh">Leathers up close</h2><p class="tip" id="lsub"></p></div><button id="leathersClose" class="lclose" aria-label="Close">×</button></div>
+<div class="sw" id="lcolors" role="group" aria-label="Colour"></div>
+<div class="lgrid" id="lgrid"></div>
+<p class="tip">Each sample is a piece about 8 × 6 cm, with the same grain and shine as the 3D bag. Under it, the cut edge, enlarged.</p>
+</div></dialog>
 <div id="toast" role="status"></div>
 <script type="module" src="/src/main.js"></script>
 </body>

@@ -20,6 +20,7 @@ Updates arrive by themselves: the next time the app is opened with a connection,
 - **Seven bag styles:** top-handle flap, two-handle flap, crossbody, tote, box bag, bucket and pouch. Shape them with sliders or by dragging the yellow handles on the 3D model.
 - **Rounded corners:** bottom corners, flap corners (up to a curved, envelope-style flap), and square, punched or fully round ends on straps, handles and pockets. The 3D flap and the flap on the pattern are the same shape.
 - **Leather:** eight leather types, each with its own grain, shine and working tips. Also covers thickness, pricking-iron pitch, stitch line distance and seam allowance.
+- **Leathers up close:** **See all eight leathers up close** (under the leather picker) shows a lit 3D sample of each leather, about 8 × 6 cm, with the same grain and shine as the bag, and its cut edge enlarged underneath. Move across a sample to move the light. Each card gives the finish, whether it needs stiffener, how to finish the edges, the usual thickness and how much extra to buy. Pick a colour to see all eight in it, and choose a card to use that leather on your bag. The leather picker's swatches are lit samples too.
 - **Construction:** edge-stitched, welted or turned seams; an optional lining (pigskin, canvas or microsuede); slip or zip pockets; and fold allowance on flap folds.
 - **Holes that line up:** both sides of every seam are punched from the same stitch line. A gusset, box side or bucket wall is cut to the length of the panel's stitch line and carries the same holes, one for one, with a hole on every corner. Each run between corners is spaced evenly, within a fraction of a millimetre of the iron. The seam list gives the hole count and spacing for each seam.
 - **Pattern flattening:** a tapered or flared bucket wall is unrolled from its cone into a flat arc. Its back seam is stitched edge to edge, like the base.
@@ -38,7 +39,7 @@ Updates arrive by themselves: the next time the app is opened with a connection,
 ```bash
 npm install
 npm run dev      # http://localhost:5173
-npm test         # unit tests for the pattern engine, geometry, design files, exports and the app manifest
+npm test         # unit tests for the pattern engine, geometry, design files, exports, the leather samples and the app manifest
 npm run build    # static site in dist/
 ```
 
@@ -61,6 +62,8 @@ One-time setup: in the repository's **Settings → Pages → Build and deploymen
 | `src/seams.js` | Hardware and fit checks |
 | `src/exports.js` | Downloads, DXF and tiled printing |
 | `src/main.js` | The page, the 3D model, the pattern sheet and the Install app button |
+| `src/grain.js` | Leather grain, drawn from fixed seeds: the bump maps and colour textures for the bag and the samples |
+| `src/leather-view.js` | Leathers up close: the lit samples, the cut edges and the picker swatches |
 | `public/sw.js` | Offline support. The build (`vite.config.js`) gives it the list of files to keep and a cache name for each version |
 | `public/manifest.webmanifest` | App name, icons and install screenshots |
 | `.github/workflows/pages.yml` | Tests, builds and publishes to GitHub Pages |

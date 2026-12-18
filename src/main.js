@@ -5,6 +5,8 @@ import { downloadBlob, buildDXF, printTiles } from './exports.js';
 import { STYLES, STYLE_NAMES, SL, LT, LCOL, EDGE, THICK, PITCH, SEAM_TIPS, LNAME, DEFAULTS, hasFlap as flapStyle, chainStyles, sliderFor } from './data.js';
 import { roundPoly, offsetPoly, subPath } from './geometry.js';
 import { sanitize } from './design.js';
+import { rnd, heightOf, grainCanvas } from './grain.js';
+import { leatherThumbs, initLeathers, syncLeathers } from './leather-view.js';
 import { geo, buildPattern, flapOutline, flapStitch, frontStitch, logoPlace, hasChain as chainOn, formats } from './pattern.js';
 
 const THREE = { ...THREE_CORE, OrbitControls, RoomEnvironment };
@@ -45,7 +47,8 @@ function init3D(){
   const hg=new THREE.Group();scene.add(hg);
   R3={renderer,scene,cam,ctr,group,hg,refit:true,view:'three'};
   const ro3=new ResizeObserver(()=>{const w=view.clientWidth,h=view.clientHeight;renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()});ro3.observe(view);
-  const loop=()=>{ctr.update();renderer.render(scene,cam);requestAnimationFrame(loop)};loop();
+  // paused while the leather samples are open over it
+  const loop=()=>{ctr.update();if(!R3.paused)renderer.render(scene,cam);requestAnimationFrame(loop)};loop();
  }catch(e){console.error(e);$('err').style.display='grid';R3=null}
 }
 // Free everything a rebuilt model no longer uses: geometry, materials and their textures.
@@ -58,30 +61,6 @@ function disposeTree(root){
  root.clear();
 }
 const texCache={};
-function rnd(seed){let s=seed>>>0;return()=>(s=(s*1664525+1013904223)>>>0)/4294967296}
-function heightCanvas(type){
- const c=document.createElement('canvas');c.width=c.height=512;const x=c.getContext('2d'),R=rnd(7),N=512;
- const blob=(n,r0,r1,dark,soft)=>{x.fillStyle=dark;x.fillRect(0,0,N,N);for(let i=0;i<n;i++){const px=R()*N,py=R()*N,r=r0+R()*(r1-r0);for(const ox of[-N,0,N])for(const oy of[-N,0,N]){const g=x.createRadialGradient(px+ox,py+oy,0,px+ox,py+oy,r);g.addColorStop(0,'#fff');g.addColorStop(soft,'rgba(200,200,200,.8)');g.addColorStop(1,'rgba(128,128,128,0)');x.fillStyle=g;x.beginPath();x.arc(px+ox,py+oy,r,0,7);x.fill()}}};
- const noise=(n,a)=>{for(let i=0;i<n;i++){x.fillStyle=R()>.5?`rgba(255,255,255,${a})`:`rgba(0,0,0,${a})`;x.fillRect(R()*N,R()*N,1+R()*2,1+R()*2)}};
- if(type==='pebbled'){blob(4200,5,9,'#505050',.55);noise(6000,.08)}
- else if(type==='tumbled'){blob(1500,9,17,'#6a6a6a',.7);noise(5000,.06)}
- else if(type==='fine'){x.fillStyle='#808080';x.fillRect(0,0,N,N);x.lineWidth=1.2;for(let i=0;i<9000;i++){const px=R()*N,py=R()*N,l=3+R()*4,a=(R()>.5?1:-1)*0.8+(R()-.5)*.3;x.strokeStyle=R()>.5?'rgba(255,255,255,.35)':'rgba(0,0,0,.35)';x.beginPath();x.moveTo(px,py);x.lineTo(px+Math.cos(a)*l,py+Math.sin(a)*l);x.stroke()}}
- else if(type==='box'){x.fillStyle='#808080';x.fillRect(0,0,N,N);noise(1500,.03)}
- else if(type==='vegtan'){x.fillStyle='#808080';x.fillRect(0,0,N,N);for(let i=0;i<60;i++){const g=x.createRadialGradient(R()*N,R()*N,0,R()*N,R()*N,40+R()*90);g.addColorStop(0,'rgba(0,0,0,.08)');g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(0,0,N,N)}noise(4000,.06)}
- else if(type==='suede'){x.fillStyle='#808080';x.fillRect(0,0,N,N);noise(30000,.07)}
- else if(type==='croc'){x.fillStyle='#202020';x.fillRect(0,0,N,N);const rows=5;let y=0;for(let r=0;r<rows;r++){const h=N/rows;let xx=(r%2)*20;while(xx<N+60){const w=55+R()*45;for(const ox of[-N,0]){const gx=xx+ox+3,gy=y+3,gw=w-6,gh=h-6,g=x.createLinearGradient(gx,gy,gx,gy+gh);g.addColorStop(0,'#bdbdbd');g.addColorStop(.35,'#f2f2f2');g.addColorStop(1,'#8a8a8a');x.fillStyle=g;x.beginPath();x.roundRect?x.roundRect(gx,gy,gw,gh,10):x.rect(gx,gy,gw,gh);x.fill()}xx+=w}y+=h}noise(3000,.05)}
- else if(type==='ostrich'){x.fillStyle='#7a7a7a';x.fillRect(0,0,N,N);noise(9000,.07);for(let i=0;i<150;i++){const px=R()*N,py=R()*N;for(const ox of[-N,0,N])for(const oy of[-N,0,N]){const g=x.createRadialGradient(px+ox-2,py+oy-2,0,px+ox,py+oy,11);g.addColorStop(0,'#fff');g.addColorStop(.6,'#bbb');g.addColorStop(.8,'#333');g.addColorStop(1,'rgba(122,122,122,0)');x.fillStyle=g;x.beginPath();x.arc(px+ox,py+oy,12,0,7);x.fill()}}}
- return c;
-}
-const hCache={};
-const heightOf=type=>hCache[type]||(hCache[type]=heightCanvas(type));
-const OVERLAY={box:.15,suede:.45,pebbled:.2,tumbled:.18,croc:.4,ostrich:.3};
-// the leather's colour with its grain laid over it, at any size
-function grainCanvas(type,col,size){
- const c=document.createElement('canvas');c.width=c.height=size;const x=c.getContext('2d');
- x.fillStyle=col;x.fillRect(0,0,size,size);x.globalAlpha=OVERLAY[type]??.3;x.globalCompositeOperation='overlay';x.drawImage(heightOf(type),0,0,size,size);
- return c;
-}
 function leatherTex(type,col){
  const key=type+col;if(texCache[key])return texCache[key];
  const c=grainCanvas(type,col,512),map=new THREE.CanvasTexture(c),bump=new THREE.CanvasTexture(heightOf(type));
@@ -401,9 +380,9 @@ function sliders(){
 }
 function ltypes(){
  const el=$('ltypes');
- if(!el.children.length)el.innerHTML=Object.entries(LT).map(([k,t])=>`<button data-v="${k}"><i></i>${esc(t.n)}</button>`).join('');
- // the swatches show each leather in the chosen colour
- if(el.dataset.col!==st.lcol){el.dataset.col=st.lcol;for(const b of el.children){let u='';try{u=grainCanvas(b.dataset.v,st.lcol,192).toDataURL('image/jpeg',.8)}catch(e){}b.firstElementChild.style.backgroundImage=u?`url(${u})`:''}}
+ if(!el.children.length)el.innerHTML=Object.entries(LT).map(([k,t])=>`<button data-v="${k}"><canvas aria-hidden="true"></canvas>${esc(t.n)}</button>`).join('');
+ // the swatches show each leather in the chosen colour, lit like the samples
+ if(el.dataset.col!==st.lcol){el.dataset.col=st.lcol;leatherThumbs(el,st.lcol)}
  press(el,'button',b=>st.ltype===b.dataset.v);
  const t=LT[st.ltype];$('ltNote').textContent=`${t.look}. ${t.feel}`;
 }
@@ -506,7 +485,7 @@ function restore(snap){const prevStyle=st.style;st=JSON.parse(snap);lastSnap=sna
 function undo(){clearTimeout(update.t);commit();if(!hist.length)return;redo.push(lastSnap);restore(hist.pop())}
 function redoStep(){clearTimeout(update.t);commit();if(!redo.length)return;hist.push(lastSnap);restore(redo.pop())}
 function update(){
- cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{segs();sizes();sliders();ltypes();swatches();syncForm();build3D();if(!dragging)renderPattern();save();undoBtns()});
+ cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{segs();sizes();sliders();ltypes();swatches();syncForm();syncLeathers(st);build3D();if(!dragging)renderPattern();save();undoBtns()});
  if(!dragging){clearTimeout(update.t);update.t=setTimeout(commit,400)}
 }
 
@@ -519,7 +498,9 @@ $('sliders').addEventListener('input',e=>{const k=e.target.dataset.k;if(!k)retur
 $('colors').onclick=e=>pick(e,b=>{st.lcol=b.dataset.c;update()});
 $('quilt').onchange=e=>{st.quilt=+e.target.value;update()};
 $('chain').onchange=e=>{st.chain=e.target.value;update()};
-$('ltypes').onclick=e=>pick(e,b=>{st.ltype=b.dataset.v;st.thick=LT[st.ltype].thick;if(st.ltype==='suede'&&!st.sa)st.sa=7;if(st.ltype!=='suede'&&st.sa===7)st.sa=0;update()});
+function chooseLeather(k){st.ltype=k;st.thick=LT[k].thick;if(k==='suede'&&!st.sa)st.sa=7;if(k!=='suede'&&st.sa===7)st.sa=0;update()}
+$('ltypes').onclick=e=>pick(e,b=>chooseLeather(b.dataset.v));
+initLeathers({get:()=>st,chooseLeather,chooseColour:c=>{st.lcol=c;update()},pause:on=>{if(R3)R3.paused=on}});
 $('logo').onclick=e=>pick(e,b=>{st.logo=b.dataset.v;update()});
 $('finish').onchange=e=>{st.finish=e.target.value;update()};
 $('logoPos').onchange=e=>{st.logoPos=e.target.value;update()};

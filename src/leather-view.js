@@ -1,0 +1,215 @@
+// Leathers up close: every leather as a lit sample in the chosen colour, with its cut edge and what it is like
+// to work. The samples use the same grain, shine and bump as the 3D bag, under a light that follows the pointer,
+// so grain and shine can be compared the way they would be under a lamp at the bench.
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { LT, LCOL, leatherFacts } from './data.js';
+import { rnd, heightOf, grainCanvas } from './grain.js';
+
+const W = 8, H = 6; // the sample piece, in cm; the grain repeats every 10 cm, as on the bag
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function shade(hex, amt) {
+  const n = parseInt(hex.slice(1), 16), f = (v) => Math.max(0, Math.min(255, Math.round(amt < 0 ? v * (1 + amt) : v + (255 - v) * amt)));
+  return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`;
+}
+
+// a piece W × H cm with rounded corners, laid over a roll so the light runs across it
+function pieceGeometry() {
+  const g = new THREE.PlaneGeometry(W, H, 80, 60), p = g.attributes.position, r = 0.6;
+  for (let i = 0; i < p.count; i++) {
+    let x = p.getX(i), y = p.getY(i);
+    const cx = Math.sign(x) * (W / 2 - r), cy = Math.sign(y) * (H / 2 - r);
+    if (Math.abs(x) > W / 2 - r && Math.abs(y) > H / 2 - r) {
+      const d = Math.hypot(x - cx, y - cy);
+      if (d > r) { x = cx + (x - cx) / d * r; y = cy + (y - cy) / d * r; }
+    }
+    p.setXYZ(i, x, y, -x * x / 16);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+// the studio: one small renderer shared by every sample; false where WebGL is not available
+let S;
+function studio() {
+  if (S !== undefined) return S;
+  try {
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.8;
+    const scene = new THREE.Scene(), pm = new THREE.PMREMGenerator(renderer);
+    scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    pm.dispose();
+    scene.add(new THREE.HemisphereLight(0xfff3e0, 0x3a281c, 0.35));
+    const key = new THREE.DirectionalLight(0xfff6ea, 1.1);
+    scene.add(key);
+    const mesh = new THREE.Mesh(pieceGeometry());
+    scene.add(mesh);
+    S = { renderer, scene, key, mesh, cam: new THREE.PerspectiveCamera(26, 1, 1, 100), mats: {}, bumps: {}, col: null, w: 0, h: 0 };
+  } catch (e) {
+    S = false;
+  }
+  return S;
+}
+
+// the same material as the bag's leather; kept for the current colour only
+function sampleMat(k, col) {
+  if (S.col !== col) {
+    for (const m of Object.values(S.mats)) { m.map.dispose(); m.dispose(); }
+    S.mats = {};
+    S.col = col;
+  }
+  if (S.mats[k]) return S.mats[k];
+  const t = LT[k], map = new THREE.CanvasTexture(grainCanvas(k, col, 512));
+  map.encoding = THREE.sRGBEncoding;
+  const bump = S.bumps[k] || (S.bumps[k] = new THREE.CanvasTexture(heightOf(k)));
+  for (const x of [map, bump]) { x.wrapS = x.wrapT = THREE.RepeatWrapping; x.repeat.set(W / 10, H / 10); x.anisotropy = 8; }
+  return (S.mats[k] = new THREE.MeshPhysicalMaterial({ map, bumpMap: bump, bumpScale: t.bump, roughness: t.rough, clearcoat: t.clear, clearcoatRoughness: 0.25, metalness: 0, envMapIntensity: k === 'suede' ? 0.3 : 1, side: THREE.DoubleSide }));
+}
+
+// draw leather k in colour col onto a 2D canvas, lit from a (-1 left … 1 right): the whole piece, or its middle filling the frame
+function paint(canvas, k, col, a, fill) {
+  const s = studio();
+  if (!s) return false;
+  const { width: w, height: h } = canvas;
+  if (s.w !== w || s.h !== h) { s.renderer.setSize(w, h, false); s.w = w; s.h = h; }
+  const cam = s.cam, vh = fill ? Math.min(H * 0.55, (W * 0.55) / (w / h)) : Math.max(H * 1.08, (W * 1.08) / (w / h));
+  cam.aspect = w / h;
+  cam.position.set(0, 0, vh / 2 / Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)));
+  cam.lookAt(0, 0, 0);
+  cam.updateProjectionMatrix();
+  s.mesh.material = sampleMat(k, col);
+  s.key.position.set(a * 9, 5, 7);
+  s.renderer.render(s.scene, cam);
+  const x = canvas.getContext('2d');
+  x.clearRect(0, 0, w, h);
+  x.drawImage(s.renderer.domElement, 0, 0);
+  return true;
+}
+
+// the flat grain, cropped to fill a canvas, where WebGL is not available
+function flat(c, k, col) {
+  const g = grainCanvas(k, col, 512), s = Math.min(512, (512 * c.width) / c.height);
+  c.getContext('2d').drawImage(g, 0, 0, s, (s * c.height) / c.width, 0, 0, c.width, c.height);
+}
+// size a canvas to its place on the page, in device pixels; false while it is not shown
+function fit(c) {
+  const dpr = Math.min(devicePixelRatio || 1, 2), w = Math.round(c.clientWidth * dpr), h = Math.round(c.clientHeight * dpr);
+  if (!w || !h) return false;
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  return true;
+}
+
+// The leather picker's swatches, each leather lit like the samples. They are canvases drawn straight from the
+// 3D render (no image files made from it), and are drawn again when their size or the colour changes.
+let thumbs = null;
+export function leatherThumbs(el, col) {
+  if (!thumbs) {
+    thumbs = { el, col };
+    new ResizeObserver(drawThumbs).observe(el);
+  }
+  thumbs.col = col;
+  drawThumbs();
+}
+function drawThumbs() {
+  for (const c of thumbs.el.querySelectorAll('canvas')) {
+    if (!fit(c)) continue;
+    const k = c.parentElement.dataset.v, key = `${c.width}x${c.height}${thumbs.col}`;
+    if (c.dataset.drawn === key) continue;
+    c.dataset.drawn = key;
+    if (!paint(c, k, thumbs.col, -0.55, true)) flat(c, k, thumbs.col);
+  }
+}
+
+// The cut edge, enlarged: the leather's thickness at 12 px a millimetre and the shape of its grain surface.
+export function edgeSVG(k, col) {
+  const t = LT[k], N = 360, base = 35, top = base - t.thick * 12, R = rnd(17 + k.length * 31), up = new Float32Array(N + 1);
+  const bump = (x, w, h, pow = 1) => { for (let i = 0; i <= w; i++) { const j = Math.round(x + i); if (j <= N) up[j] = Math.max(up[j], h * Math.sin((Math.PI * i) / w) ** pow); } };
+  if (k === 'pebbled') for (let x = 0; x < N; x += 7 + R() * 2) bump(x, 5 + R() * 4, 1.2 + R() * 1.1);
+  else if (k === 'tumbled') for (let x = 0; x < N; x += 15 + R() * 6) bump(x, 12 + R() * 8, 2 + R() * 1.4, 0.5);
+  else if (k === 'fine') for (let x = 0; x <= N; x++) up[x] = 0.9 * Math.abs(((x / 3) % 2) - 1);
+  else if (k === 'croc') for (let x = 0; x < N; ) { const w = 18 + R() * 14; for (let i = 0; i <= w; i++) { const j = Math.round(x + i); if (j <= N) up[j] = Math.min(Math.min(i, w - i) * 1.3, 3 + 0.6 * Math.sin((Math.PI * i) / w)); } x += w; }
+  else if (k === 'ostrich') { for (let x = 0; x <= N; x++) up[x] = 0.3 * R(); for (let x = 8 + R() * 20; x < N; x += 28 + R() * 26) bump(x - 5, 10, 3.2); }
+  let d = `M0 ${base}`;
+  for (let x = 0; x <= N; x++) d += `L${x} ${(top - up[x]).toFixed(2)}`;
+  d += `L${N} ${base}Z`;
+  let extra = '';
+  if (k === 'suede') { // the nap: short fibres standing on the surface
+    let f = '';
+    for (let x = 1; x < N; x += 1.5) f += `M${x.toFixed(1)} ${top}l${((R() - 0.5) * 1.6).toFixed(2)} ${(-1 - R() * 2.2).toFixed(2)}`;
+    extra = `<path d="${f}" stroke="${shade(col, 0.12)}" stroke-width="1" fill="none"/>`;
+  } else if (t.clear >= 0.5) extra = `<path d="${d.replace(/^M0 [\d.]+/, `M0 ${top}`).replace(/L360 [\d.]+Z$/, '')}" stroke="#fff" stroke-opacity=".45" stroke-width=".8" fill="none"/>`; // the glaze
+  return `<svg class="ledge" viewBox="0 0 ${N} 40" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><linearGradient id="eg-${k}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${col}"/><stop offset=".55" stop-color="${shade(col, -0.22)}"/><stop offset="1" stop-color="${shade(col, 0.22)}"/></linearGradient></defs><path d="${d}" fill="url(#eg-${k})"/>${extra}</svg>`;
+}
+
+/* ---------- the dialog ---------- */
+let V = null;
+// get() returns the design; chooseLeather(k) and chooseColour(hex) change it; pause(on) stops the bag's own 3D while the samples show
+export function initLeathers({ get, chooseLeather, chooseColour, pause }) {
+  const dlg = $('leathers'), grid = $('lgrid'), cols = $('lcolors');
+  V = { dlg, grid, cols, get, col: null, a: -0.6, raf: 0, anim: 0 };
+  grid.innerHTML = Object.entries(LT).map(([k, t]) => {
+    const f = leatherFacts(k);
+    return `<button class="lcard" data-v="${k}" aria-pressed="false"><canvas class="lsample" aria-hidden="true"></canvas><span class="ledgew"></span><span class="lname">${esc(t.n)}</span><span class="llook">${esc(t.look)}</span><span class="lfacts">${[f.finish, f.shape, f.edges, f.thick, f.extra].map((x) => `<span>${esc(x)}</span>`).join('')}</span><span class="lfeel">${esc(t.feel)}</span></button>`;
+  }).join('');
+  cols.innerHTML = LCOL.map(([n, c]) => `<button style="background:${c}" aria-label="${n}" title="${n}" data-c="${c}"></button>`).join('');
+  grid.onclick = (e) => { const b = e.target.closest('.lcard'); if (b) chooseLeather(b.dataset.v); };
+  cols.onclick = (e) => { const b = e.target.closest('button'); if (b) chooseColour(b.dataset.c); };
+  // the light follows the pointer across a sample; on a touch screen, slide sideways along one
+  grid.addEventListener('pointermove', (e) => {
+    const c = e.target.closest('.lcard')?.querySelector('.lsample');
+    if (!c) return;
+    const r = c.getBoundingClientRect();
+    cancelAnimationFrame(V.anim);
+    light(((e.clientX - r.left) / r.width) * 2 - 1);
+  });
+  new ResizeObserver(() => { if (dlg.open) draw(); }).observe(grid);
+  $('leathersOpen').onclick = () => {
+    dlg.showModal();
+    pause(true);
+    syncLeathers(get());
+    grid.querySelector('[aria-pressed=true]')?.focus();
+    sweep();
+  };
+  $('leathersClose').onclick = () => dlg.close();
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+  dlg.addEventListener('close', () => { cancelAnimationFrame(V.anim); pause(false); });
+}
+function light(a) {
+  V.a = Math.max(-1, Math.min(1, a));
+  cancelAnimationFrame(V.raf);
+  V.raf = requestAnimationFrame(draw);
+}
+// on opening, the light passes once across the samples, so the grain and the shine show
+function sweep() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return light(-0.6);
+  const t0 = performance.now();
+  const step = (now) => {
+    const u = Math.min(1, (now - t0) / 1600);
+    light(-0.95 + 1.45 * (0.5 - Math.cos(Math.PI * u) / 2));
+    if (u < 1) V.anim = requestAnimationFrame(step);
+  };
+  V.anim = requestAnimationFrame(step);
+}
+function draw() {
+  const col = V.get().lcol;
+  for (const card of V.grid.children) {
+    const c = card.firstElementChild;
+    if (fit(c) && !paint(c, card.dataset.v, col, V.a, false)) flat(c, card.dataset.v, col);
+  }
+}
+// keep the open dialog in step with the design: the chosen leather and colour
+export function syncLeathers(st) {
+  if (!V || !V.dlg.open) return;
+  for (const b of V.grid.children) b.setAttribute('aria-pressed', b.dataset.v === st.ltype);
+  for (const b of V.cols.children) b.setAttribute('aria-pressed', b.dataset.c === st.lcol);
+  const name = (LCOL.find(([, c]) => c === st.lcol) || ['your colour'])[0];
+  $('lsub').textContent = `In ${name}. Move across a sample to move the light, and choose one to use it on your bag.`;
+  if (V.col !== st.lcol) {
+    V.col = st.lcol;
+    for (const b of V.grid.children) b.children[1].innerHTML = edgeSVG(b.dataset.v, st.lcol);
+    draw();
+  }
+}

@@ -71,6 +71,23 @@ test('the page links the manifest and an iPhone home screen icon', () => {
   assert.match(html, /<button id="install" class="ghost" hidden>/);
 });
 
+test('every element the scripts look up by id is on the page', () => {
+  for (const f of ['main.js', 'leather-view.js']) {
+    const js = readFileSync(new URL('../src/' + f, import.meta.url), 'utf8');
+    const ids = new Set([...js.matchAll(/\$\('([\w-]+)'\)/g)].map((m) => m[1]));
+    assert.ok(ids.size > 5, f);
+    for (const id of ids) assert.match(html, new RegExp(`id="${id}"`), `${f}: #${id}`);
+  }
+});
+
+test('the leather picker opens all eight leathers up close, in a dialog with a name and a close button', () => {
+  assert.match(html, /<button id="leathersOpen" class="lopen">[^<]+<\/button>/);
+  const label = html.match(/<dialog id="leathers" aria-labelledby="(\w+)">/);
+  assert.ok(label, 'dialog');
+  assert.match(html, new RegExp(`<h2 id="${label[1]}">[^<]+</h2>`));
+  assert.match(html, /<button id="leathersClose" class="lclose" aria-label="Close">/);
+});
+
 test('the offline worker has the lines the build fills in', () => {
   const sw = readFileSync(pub('sw.js'), 'utf8');
   assert.equal(sw.split("const CACHE = 'bag-planner-dev';").length, 2);
