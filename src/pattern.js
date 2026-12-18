@@ -1,0 +1,354 @@
+// The pattern engine: turns a design into flat pieces with cut lines, stitch lines
+// and stitching holes, plus the seams, thread, leather and hardware it needs.
+// It only does arithmetic (no page or 3D code), so it can be tested on its own.
+// Lengths are in centimetres with y up; the design's own settings use mm where the
+// controls do (stitch line, seam allowance, pitch, thickness, punch radius).
+//
+// Construction: seams are stitched flush, through two edge margins pressed together.
+// A gusset, side or bucket wall is therefore cut to the length of the panel's stitch
+// line (plus the margin at each end), and punched hole for hole with it.
+import { LT, EDGE, LINING, LNAME, hasFlap, chainStyles } from './data.js';
+import { plen, area, roundPoly, offsetPoly, insetRounded, punch, subPath } from './geometry.js';
+import { fitChecks, dRingFor } from './seams.js';
+
+export const hasChain = (st) => st.chain !== 'leather' && chainStyles.includes(st.style);
+
+export function formats(units) {
+  const inch = units === 'in';
+  return {
+    fmt: (cm, d) => (inch ? (cm / 2.54).toFixed(d ?? (cm < 25 ? 2 : 1)) + ' in' : cm.toFixed(d ?? 1) + ' cm'),
+    fmtL: (cm) => (inch ? (cm / 2.54 / 12 >= 3 ? (cm / 91.44).toFixed(1) + ' yd' : (cm / 2.54).toFixed(0) + ' in') : cm >= 200 ? (cm / 100).toFixed(1) + ' m' : cm.toFixed(0) + ' cm'),
+    mm: (v) => (inch ? (v / 25.4).toFixed(3) + ' in' : v + ' mm'),
+  };
+}
+
+/* ---------- the shape of the bag ---------- */
+
+export function geo(st) {
+  const s = st.style, W = st.W, H = st.H, D = s === 'pouch' ? 1.2 : s === 'bucket' ? st.W : st.D, Wt = Math.max(4, W * (1 - st.T / 100));
+  const R = s === 'bucket' ? 0 : Math.max(0, Math.min(st.R, W / 2 - 0.5, H / 2));
+  const prof = roundPoly(frontBase({ W, Wt, H }), [0, R, R, 0]); // the U from top left to top right
+  return {
+    s, W, H, D, Wt, R, prof, U: plen(prof, false), sideLen: Math.hypot(H, (W - Wt) / 2), F: st.F, L: st.L, S: st.S,
+    flapR: hasFlap(s) ? Math.max(0, Math.min(st.FR, st.F, Wt / 2)) : 0,
+    boxPanels: s === 'box' && R === 0,
+  };
+}
+export const frontBase = (g) => [[-g.Wt / 2, g.H], [-g.W / 2, 0], [g.W / 2, 0], [g.Wt / 2, g.H]];
+const flapBase = (g) => [[-g.Wt / 2, 0], [g.Wt / 2, 0], [g.Wt / 2, -g.F], [-g.Wt / 2, -g.F]];
+// the flap as it hangs over the front, from the top edge (y = 0) down
+export const flapOutline = (g) => roundPoly(flapBase(g), [0, 0, g.flapR, g.flapR]);
+export const flapStitch = (g, e) => insetRounded(flapBase(g), [0, 0, g.flapR, g.flapR], e);
+export const frontStitch = (g, e) => insetRounded(frontBase(g), [0, g.R, g.R, 0], e);
+
+export function logoPlace(st, g) {
+  const flap = hasFlap(st.style), pos = st.logoPos === 'auto' ? (flap ? 'flap' : 'front') : st.logoPos;
+  const asp = st.logo === 'word' ? 6 : 1, w = st.logoSize * (asp > 2 ? 2.2 : 1), h = w / asp;
+  if (g.s === 'bucket') return { pos: 'front', x: 0, y: g.H * 0.55, w, h };
+  if (pos === 'flap' && flap) return { pos, x: 0, y: g.H - g.F * 0.5, w, h };
+  if (pos === 'corner') return { pos, x: g.W / 2 - g.R - w * 0.5 - 1.5, y: h * 0.5 + 1.8, w, h };
+  if (pos === 'back') return { pos, x: 0, y: g.H * 0.55, w, h };
+  return { pos: 'front', x: 0, y: flap ? Math.min(g.H * 0.45, (g.H - g.F) * 0.5) : g.H * 0.55, w, h };
+}
+
+/* ---------- pattern pieces ---------- */
+
+const rect = (w, h) => [[0, 0], [w, 0], [w, h], [0, h]];
+const gapsMm = (runs) => {
+  const g = runs.map((r) => (r.len / r.n) * 10);
+  return [Math.min(...g), Math.max(...g)];
+};
+
+export function buildPattern(st) {
+  const g = geo(st), { fmt, fmtL, mm } = formats(st.units);
+  const e = st.edge / 10, sa = st.sa / 10, pitch = st.pitch / 10, t = st.thick / 10;
+  const m = sa > 0 ? 0 : e; // how far the stitch line sits inside the finished outline
+  const flap = hasFlap(st.style), chain = hasChain(st);
+  const P = [], seams = [], hw = []; // hw rows: [name, detail, is it metal]
+  const shaped = (props, base, radii = base.map(() => 0)) => ({ ...props, poly: roundPoly(base, radii), stitch: insetRounded(base, radii, m) });
+
+  // A strip (gusset, box side or base) whose two long rows join a panel hole for hole.
+  // runs: the panel's runs of stitching it joins, in order, each { len, n }.
+  const strip = (props, width, runs) => {
+    const len = runs.reduce((a, r) => a + r.len, 0), Lg = len + 2 * m, holes = [], ys = [m];
+    let y = m;
+    for (const r of runs) {
+      for (let k = 1; k <= r.n; k++) ys.push(y + (r.len * k) / r.n);
+      y += r.len;
+    }
+    for (const x of [m, width - m]) for (const yy of ys) holes.push([x, yy, 0, 1]);
+    const endLen = width - 2 * m, nEnd = Math.max(1, Math.round(endLen / pitch));
+    for (const yy of [m, Lg - m]) for (let k = 1; k < nEnd; k++) holes.push([m + (endLen * k) / nEnd, yy, 1, 0]);
+    return { ...props, poly: rect(width, Lg), stitch: [[m, m], [width - m, m], [width - m, Lg - m], [m, Lg - m]], holes, length: Lg, endLen, endHoles: nEnd + 1 };
+  };
+
+  let joinLen = 0; // length of the main seam a welt runs along
+  const topRows = { l: 0, h: 0 }; // decorative stitching along the bag's top edge
+  if (g.s === 'bucket') {
+    const R1 = g.W / 2, R2 = g.Wt / 2, rs = R1 - m, C = 2 * Math.PI * rs, nBase = Math.max(3, Math.round(C / pitch));
+    // base: holes evenly round the stitch circle
+    const bh = Array.from({ length: nBase }, (_, k) => {
+      const a = (2 * Math.PI * k) / nBase;
+      return [rs * Math.cos(a), rs * Math.sin(a), -Math.sin(a), Math.cos(a)];
+    });
+    const ring = bh.map(([x, y]) => [x, y]), N = 180, ro = R1 / Math.cos(Math.PI / N);
+    // the cut circle is drawn as a polygon just outside the true circle, never inside it
+    const outline = m > 0 ? Array.from({ length: N }, (_, i) => [ro * Math.cos((2 * Math.PI * i) / N), ro * Math.sin((2 * Math.PI * i) / N)]) : ring;
+    P.push({ name: 'Base', count: 1, poly: outline, stitch: ring, holes: bh, dims: 'Ø ' + fmt(g.W), sewn: C });
+
+    // wall: wraps the base's stitch circle; its bottom row takes one hole per base hole
+    const flare = R2 - R1, wh = [];
+    let S, topLen, endLen, nTop, nEnd, dims;
+    if (Math.abs(flare) < 0.05) {
+      const yb = m, yt = g.H; // stitch rows; the cut wall runs from 0 to H + m
+      nTop = Math.max(1, Math.round(C / pitch));
+      nEnd = Math.max(1, Math.round((yt - yb) / pitch));
+      const bottom = Array.from({ length: nBase + 1 }, (_, k) => [(C * k) / nBase, yb]);
+      const top = Array.from({ length: nTop + 1 }, (_, k) => [C - (C * k) / nTop, yt]);
+      S = [...bottom, ...top];
+      for (const [x, y] of bottom) wh.push([x, y, 1, 0]);
+      for (let k = 1; k < nEnd; k++) wh.push([C, yb + ((yt - yb) * k) / nEnd, 0, 1]);
+      for (const [x, y] of top) wh.push([x, y, -1, 0]);
+      for (let k = 1; k < nEnd; k++) wh.push([0, yt - ((yt - yb) * k) / nEnd, 0, -1]);
+      topLen = C;
+      endLen = yt - yb;
+      dims = fmt(C + 2 * m) + ' × ' + fmt(g.H + m);
+    } else {
+      // a tapered or flared wall is part of a cone: unroll it into a ring sector
+      const sl = Math.hypot(g.H, flare), th = (2 * Math.PI * Math.abs(flare)) / sl, sg = flare > 0 ? 1 : -1;
+      const rb = (rs * sl) / Math.abs(flare), rt = rb + sg * (sl - m); // bottom and top stitch rows
+      const pt = (r, a) => [r * Math.sin(a), sg * r * Math.cos(a)];
+      nTop = Math.max(1, Math.round((rt * th) / pitch));
+      nEnd = Math.max(1, Math.round(Math.abs(rt - rb) / pitch));
+      const bottom = Array.from({ length: nBase + 1 }, (_, k) => -th / 2 + (th * k) / nBase);
+      const top = Array.from({ length: nTop + 1 }, (_, k) => th / 2 - (th * k) / nTop);
+      S = [...bottom.map((a) => pt(rb, a)), ...top.map((a) => pt(rt, a))];
+      const radial = (a, r0, r1) => {
+        const d = Math.sign(r1 - r0);
+        for (let k = 1; k < nEnd; k++) wh.push([...pt(r0 + ((r1 - r0) * k) / nEnd, a), d * Math.sin(a), d * sg * Math.cos(a)]);
+      };
+      for (const a of bottom) wh.push([...pt(rb, a), Math.cos(a), -sg * Math.sin(a)]);
+      radial(th / 2, rb, rt);
+      for (const a of top) wh.push([...pt(rt, a), -Math.cos(a), sg * Math.sin(a)]);
+      radial(-th / 2, rt, rb);
+      topLen = rt * th;
+      endLen = Math.abs(rt - rb);
+      dims = `cut as an arc, ${fmt(C)} along the bottom stitch line`;
+    }
+    P.push({ name: 'Side wall', count: 1, quilt: 1, poly: offsetPoly(S, m), stitch: S, holes: wh, dims, note: 'the back seam is stitched edge to edge, like the base', sewn: topLen + endLen });
+    seams.push({ n: 'Base ↔ side wall', l: C, h: nBase, joined: true, gaps: gapsMm([{ len: C, n: nBase }]) });
+    seams.push({ n: 'Side wall back seam', l: endLen, h: nEnd + 1, joined: true, gaps: gapsMm([{ len: endLen, n: nEnd }]) });
+    topRows.l += topLen;
+    topRows.h += nTop + 1;
+    joinLen = C;
+    P.push({ name: 'Strap', count: 1, base: rect(g.L, g.S), dims: fmt(g.L) + ' × ' + fmt(g.S), spine: 1 });
+  } else {
+    const front = shaped({ name: flap ? 'Front' : 'Front / back', count: flap ? 1 : 2, quilt: 1, dims: fmt(g.W) + ' × ' + fmt(g.H) }, frontBase(g), [0, g.R, g.R, 0]);
+    // the stitch line's top corners: the U-shaped seam runs between them
+    const A = front.stitch[0], B = front.stitch.at(-1);
+    front.holes = punch(front.stitch, pitch).holes;
+    const U = punch(subPath(front.stitch, A, B), pitch, { closed: false });
+    const uLen = U.runs.reduce((a, r) => a + r.len, 0), uGaps = U.runs.reduce((a, r) => a + r.n, 0), loop = plen(front.stitch, true);
+    const uSeam = (n) => ({ n, l: uLen, h: uGaps + 1, joined: true, gaps: gapsMm(U.runs) });
+    const frontTop = { l: loop - uLen, h: front.holes.length - uGaps + 1 };
+    joinLen = uLen;
+    P.push(front);
+    if (g.s === 'pouch') {
+      front.sewn = 2 * loop - uLen; // the two halves share the U seam
+      seams.push(uSeam('Front ↔ back'));
+      topRows.l += 2 * frontTop.l;
+      topRows.h += 2 * frontTop.h;
+    } else {
+      front.sewn = front.count * loop;
+      topRows.l += frontTop.l * front.count;
+      topRows.h += frontTop.h * front.count;
+      let backName = 'Back', flapRow = null;
+      if (flap) {
+        // the back carries on over the top and down the front as the flap;
+        // each 90° fold over the gusset takes about one leather thickness of extra length
+        const top = g.H + g.D + g.F + 2 * t;
+        const back = shaped({
+          name: 'Back + flap', count: 1, quilt: 1, folds: [g.H + t / 2, g.H + g.D + 1.5 * t], foldW: g.Wt / 2, dims: fmt(g.W) + ' × ' + fmt(top),
+          note: `fold at the dashed lines; includes ${mm(2 * st.thick)} fold allowance; skive folds to half thickness`, topEdge: top,
+        }, [[-g.W / 2, 0], [g.W / 2, 0], [g.Wt / 2, g.H], [g.Wt / 2, top], [-g.Wt / 2, top], [-g.Wt / 2, g.H]], [g.R, g.R, 0, g.flapR, g.flapR, 0]);
+        // holes at the front's stitch corners, so the back's U is punched exactly like the front's
+        back.holes = punch(back.stitch, pitch, { anchors: [A, B] }).holes;
+        const bl = plen(back.stitch, true);
+        back.sewn = bl;
+        P.push(back);
+        backName = 'Back + flap';
+        seams.push(uSeam('Front ↔ gusset'), uSeam('Back + flap ↔ gusset'));
+        flapRow = { n: 'Flap edge', l: bl - uLen, h: back.holes.length - uGaps + 1, joined: false };
+      } else seams.push(uSeam('Front ↔ ' + (g.boxPanels ? 'sides + base' : 'gusset')), uSeam(backName + ' ↔ ' + (g.boxPanels ? 'sides + base' : 'gusset')));
+      if (g.boxPanels) {
+        // square box: sides and base take the runs between the front's corners
+        const side = strip({ name: 'Side', count: 2 }, g.D, [U.runs[0]]), base = strip({ name: 'Base', count: 1 }, g.D, [U.runs[1]]);
+        side.dims = fmt(g.D) + ' × ' + fmt(side.length);
+        side.sewn = 2 * side.endLen; // their top ends; the rest is in the panel and base seams
+        base.dims = fmt(base.length) + ' × ' + fmt(g.D);
+        base.sewn = 0;
+        P.push(side, base);
+        seams.push({ n: 'Base ↔ each side', l: side.endLen, h: side.endHoles, joined: true, gaps: gapsMm([{ len: side.endLen, n: side.endHoles - 1 }]) });
+        topRows.l += 2 * side.endLen;
+        topRows.h += 2 * side.endHoles;
+      } else {
+        const gus = strip({ name: 'Gusset', count: 1, note: 'one strip: up one side, across the base, up the other' }, g.D, U.runs);
+        gus.dims = fmt(g.D) + ' × ' + fmt(gus.length);
+        gus.sewn = 2 * gus.endLen; // its two ends; the long rows are the front and back seams
+        P.push(gus);
+        topRows.l += 2 * gus.endLen;
+        topRows.h += 2 * gus.endHoles;
+      }
+      if (flapRow) seams.push(flapRow);
+    }
+    if (g.s === 'tote' || g.s === 'box') P.push({ name: 'Handle', count: 2, base: rect(g.L, g.S), dims: fmt(g.L) + ' × ' + fmt(g.S), spine: 1 });
+    if (g.s === 'twohandle') P.push({ name: 'Handle', count: 4, layers: 2, base: rect(g.L, g.S * 2.2), dims: fmt(g.L) + ' × ' + fmt(g.S * 2.2), spine: 1, note: '2 per handle, rolled around cord filler' });
+    if (g.s === 'tophandle') P.push({ name: 'Handle', count: 2, layers: 2, base: rect(g.L, g.S * 2.2), dims: fmt(g.L) + ' × ' + fmt(g.S * 2.2), spine: 1, note: 'roll around cord filler, cut 2 and stitch as one' });
+    if (g.s === 'crossbody') P.push({ name: 'Strap', count: 1, base: rect(g.L, g.S), dims: fmt(g.L) + ' × ' + fmt(g.S), spine: 1 });
+  }
+
+  // chain straps replace leather straps
+  if (chain) {
+    const idx = P.findIndex((p) => p.name === 'Strap' || p.name === 'Handle');
+    if (idx >= 0) {
+      const cnt = P[idx].count;
+      P.splice(idx, 1);
+      hw.push(['Metal purse chain, 8–10 mm', fmt(g.L * cnt) + (cnt > 1 ? ` (2 × ${fmt(g.L)})` : ''), 1]);
+      hw.push(['Jump rings or D-rings', cnt * 2 + '', 1]);
+      hw.push(['Leather tabs to hold the rings', cnt * 2 + ' × ' + fmt(6) + ' × ' + fmt(1.5)]);
+      if (st.chain === 'woven') P.push({ name: 'Weaving lace', count: cnt, poly: rect(g.L * 1.3, 1.2), dims: fmt(g.L * 1.3) + ' × ' + fmt(1.2), spine: 1, nostitch: 1, note: 'skive thin, fold and weave through the chain' });
+    }
+  }
+  // straps and handles: square, rounded with a corner punch, or fully round ends
+  const punchR = st.punch / 10;
+  for (const p of P) {
+    if (!p.base) continue;
+    const h = p.base[2][1], r = st.ends === 'round' ? h / 2 : st.ends === 'rounded' ? Math.min(punchR, h / 2) : 0;
+    Object.assign(p, shaped({}, p.base, [r, r, r, r]));
+    if (h - 2 * m < 0.3) {
+      // the two rows would meet or cross (the fit checks say so too)
+      Object.assign(p, { nostitch: 1, note: `too narrow for a stitch row ${mm(st.edge)} in from each edge: leave it unstitched and finish the edges, or widen it` });
+      delete p.stitch;
+    } else {
+      p.holes = punch(p.stitch, pitch).holes;
+      p.sewn = (plen(p.stitch, true) * p.count) / (p.layers || 1);
+    }
+    if (st.ends === 'rounded') { p.punched = 1; p.dims += ` · ${mm(st.punch)} corners`; }
+    if (st.ends === 'round') { p.roundEnds = 1; p.dims += ' · round ends'; }
+    delete p.base;
+  }
+
+  if (!chain && (g.s === 'crossbody' || g.s === 'bucket')) hw.push([`D-rings, ${dRingFor(g.S)} mm inside width`, `2, to fit the ${fmt(g.S)} strap, each on a leather tab`, 1]);
+  if (g.s === 'pouch') hw.push(['Metal zip with pull', fmt(Math.ceil(g.Wt - 1)) + ' or the next stock length up', 1]);
+  if (flap && st.clasp === 'turnlock') hw.push(['Twist-lock clasp set (plate, turn piece, flap ring)', '1', 1]);
+  if (flap && st.clasp === 'snap') hw.push(['Magnetic snap, 14–18 mm', '1 pair', 1]);
+  if (st.quilt > 0) hw.push(['3 mm foam or felt backing, plus lining for quilted panels', 'same size as quilted pieces']);
+  if (st.logo !== 'none') {
+    const pl = logoPlace(st, g);
+    const fin = { deboss: 'blind deboss: brass stamp pressed into damp veg-tan before assembly', foil: 'gold foil: hot-foil stamp with a brass die, before assembly', plate: 'metal plate: engraved, fixed with prongs or screws before lining' }[st.finish];
+    hw.push([`Hook & Chain logo, ${LNAME[st.logo]}, ${fmt(pl.w)} wide`, fin, st.finish === 'plate' ? 1 : 0]);
+    const backFlap = P.find((p) => p.name === 'Back + flap');
+    const tgt = pl.pos === 'flap' ? backFlap : pl.pos === 'back' ? backFlap || P.find((p) => p.name === 'Front / back') : P.find((p) => /^Front/.test(p.name));
+    // on the flap the logo is measured from the flap's free edge, and reads upside down on the flat piece
+    if (tgt && g.s !== 'bucket') tgt.logo = { x: pl.x, y: pl.pos === 'flap' ? tgt.topEdge - (pl.y - (g.H - g.F)) : pl.y, w: pl.w, h: pl.h, rot: pl.pos === 'flap' ? 180 : 0 };
+  }
+  const brand = st.logo === 'none' ? 'mono' : st.logo;
+  if (st.engrave && flap && st.clasp === 'turnlock') hw.push(['Clasp engraving', 'H&C ' + LNAME[brand].toLowerCase() + ', laser engraved']);
+  if (st.engrave && (g.s === 'tote' || g.s === 'box')) hw.push(['Branded double-cap rivets, 8 mm', (chain ? '4' : '8') + ', stamped H&C', 1]);
+  if (st.charm === 'disc') hw.push(['Logo charm', '32 mm engraved disc on a 14 mm split ring', 1]);
+  if (st.charm === 'tag') hw.push(['Leather hang tag', '3.2 × 5 cm, H&C stamped, with eyelet and split ring', 1]);
+  const lt = LT[st.ltype];
+  if (lt && lt.stiff) {
+    const s2 = P.filter((p) => p.quilt || p.name === 'Gusset' || p.name === 'Side' || p.name === 'Base').reduce((a, p) => a + Math.abs(area(p.poly)) * p.count, 0);
+    hw.push(['Stiffener (bonded leather or Salpa), 0.8 mm', (s2 / 929.03).toFixed(1) + ' sq ft, cut 3 mm inside the stitch line']);
+  }
+  if (st.edgeCol) hw.push(['Edge paint', (EDGE.find((x) => x[1] === st.edgeCol) || ['custom'])[0]]);
+
+  // welted seams: a strip sits in each main seam
+  if (st.seamType === 'welted') {
+    const wl = joinLen + 2 * m, wc = g.s === 'bucket' || g.s === 'pouch' ? 1 : 2;
+    P.push({ name: 'Welt', count: wc, poly: rect(wl, 1), dims: fmt(wl) + ' × ' + fmt(1), spine: 1, nostitch: 1, welt: 1, note: 'stitched through with the seam; skive to half thickness' });
+  }
+  // lining: a copy of each body panel, 1.5 mm smaller so it sits flat inside
+  const lin = LINING[st.lining];
+  if (st.lining !== 'none') {
+    for (const p of P.filter((x) => !x.spine && !x.welt)) {
+      P.push({ name: p.name + ' lining', count: p.count, poly: offsetPoly(p.poly, -0.15), dims: p.dims, nostitch: 1, lining: 1, folds: p.folds, foldW: p.foldW && p.foldW - 0.15, note: 'cut 1.5 mm smaller all round than the leather piece' });
+    }
+  }
+  if (st.pocket !== 'none') {
+    const pw = Math.round(Math.min(g.s === 'bucket' ? Math.PI * g.Wt * 0.3 : g.Wt * 0.65, 20) * 2) / 2, ph = Math.round(Math.min(g.H * 0.55, 15) * 2) / 2;
+    const inLining = st.lining !== 'none';
+    if (st.pocket === 'slip') {
+      const c = Math.min(pw, ph) / 2, radii = st.ends === 'round' ? [c, c, 0, 0] : st.ends === 'rounded' ? [punchR, punchR, punchR, punchR] : [0, 0, 0, 0];
+      const pk = shaped({ name: 'Slip pocket', count: 1, dims: fmt(pw) + ' × ' + fmt(ph) }, rect(pw, ph), radii);
+      if (st.ends === 'rounded') pk.punched = 1;
+      if (inLining) Object.assign(pk, { nostitch: 1, lining: 1, note: 'fold the top edge over 1 cm, sew to the back lining on three sides' });
+      else {
+        // stitched to the back on three sides; the top stays open
+        const topY = Math.max(...pk.stitch.map((q) => q[1])), top = pk.stitch.filter((q) => topY - q[1] < 1e-9);
+        const left = top.reduce((a, q) => (q[0] < a[0] ? q : a)), right = top.reduce((a, q) => (q[0] > a[0] ? q : a));
+        pk.stitch = subPath(pk.stitch, left, right);
+        pk.stitchOpen = 1;
+        pk.holes = punch(pk.stitch, pitch, { closed: false }).holes;
+        pk.sewn = plen(pk.stitch, false);
+        pk.note = 'stitch to the inside of the back on three sides; the top stays open';
+      }
+      P.push(pk);
+    } else {
+      P.push({ name: 'Zip pocket bag', count: 1, poly: rect(pw + 2, ph * 2 + 2), dims: fmt(pw + 2) + ' × ' + fmt(ph * 2 + 2), nostitch: 1, lining: 1,
+        note: inLining ? 'fold in half behind a zip opening cut into the back lining' : 'lining fabric or thin leather; fold in half behind the zip and sew inside the back' });
+      hw.push(['Pocket zip', fmt(pw) + ' opening, closed-end zip', 1]);
+    }
+  }
+  if (P.some((p) => p.punched)) {
+    const what = [...new Set(P.filter((p) => p.punched).map((p) => p.name.toLowerCase()))];
+    hw.push(['Corner punch', `${mm(st.punch)} radius, for the ${what.join(' and ')} corners`]);
+  }
+  if (P.some((p) => p.roundEnds)) hw.push(['Round strap end punch', 'the width of the strap, or cut the ends round with a knife']);
+
+  // lay tall pieces on their side, then add the seam allowance and total up
+  let holes = 0, cm2 = 0, liningCm2 = 0, sewn = 0;
+  for (const p of P) {
+    const xs = p.poly.map((q) => q[0]), ys = p.poly.map((q) => q[1]);
+    if (!p.folds && Math.max(...ys) - Math.min(...ys) > 1.3 * (Math.max(...xs) - Math.min(...xs))) {
+      const turn = (q) => [q[1], -q[0]];
+      p.poly = p.poly.map(turn);
+      if (p.stitch) p.stitch = p.stitch.map(turn);
+      if (p.holes) p.holes = p.holes.map(([x, y, dx, dy]) => [y, -x, dy, -dx]);
+      if (p.logo) p.logo = { ...p.logo, x: p.logo.y, y: -p.logo.x, w: p.logo.h, h: p.logo.w, rot: (p.logo.rot || 0) + 90 };
+    }
+    p.holes = p.nostitch ? [] : p.holes || [];
+    p.cut = sa > 0 ? offsetPoly(p.poly, sa) : p.poly;
+    holes += p.holes.length * p.count;
+    if (p.lining) liningCm2 += Math.abs(area(p.cut)) * p.count;
+    else cm2 += Math.abs(area(p.cut)) * p.count;
+    sewn += p.sewn || 0;
+    if (p.quilt && st.quilt > 0) sewn += ((Math.abs(area(p.poly)) * 2 * Math.SQRT2) / st.quilt) * p.count * 0.6;
+  }
+  // saddle stitch: two needles each run the seam and pass through the stack at every hole
+  const stack = ((st.seamType === 'welted' ? 3 : 2) * st.thick) / 10;
+  const thread = (sewn * 2 + 2 * (sewn / pitch) * stack) * 1.1 + 60;
+
+  // stitching that does not join two pieces
+  if (topRows.l) seams.push({ n: g.s === 'pouch' ? 'Zip edges' : 'Top edge', l: topRows.l, h: topRows.h, joined: false });
+  for (const p of P) {
+    if (p.spine && !p.nostitch) seams.push({ n: `${p.name}, all round${p.count > 1 ? ` (× ${p.count})` : ''}`, l: plen(p.stitch, true), h: p.holes.length, joined: false });
+    if (p.stitchOpen) seams.push({ n: `${p.name}, three sides`, l: plen(p.stitch, false), h: p.holes.length, joined: false });
+  }
+  if (st.lining !== 'none') {
+    if (lin.fabric) hw.push([`Lining: ${lin.n.toLowerCase()}`, `${fmtL((liningCm2 * 1.15) / 140)} of 140 cm wide fabric`]);
+    else hw.push([`Lining: ${lin.n.toLowerCase()}`, `${((liningCm2 * 1.2) / 929.03).toFixed(1)} sq ft`]);
+    hw.push(['Contact cement or lining adhesive', 'to bond lining to each panel before stitching']);
+  } else if (liningCm2 > 0) hw.push(['Lining fabric for the pocket', `${fmtL((liningCm2 * 1.15) / 140)} of 140 cm wide fabric`]);
+  // one finish for every metal part, listed after the last of them
+  const lastMetal = hw.findLastIndex((r) => r[2]);
+  if (lastMetal >= 0) {
+    const fn = { gold: 'gold', silver: 'palladium (silver)', gunmetal: 'gunmetal', rose: 'rose gold' }[st.hwFinish];
+    hw.splice(lastMetal + 1, 0, ['Metal finish for all hardware', fn]);
+  }
+
+  const hasStrap = P.some((p) => (p.name === 'Strap' || p.name === 'Handle') && !/cord/.test(p.note || ''));
+  const fits = fitChecks(g, { edge: m, clasp: st.clasp, hasFlap: flap, logo: st.logo !== 'none' ? logoPlace(st, g) : null, strapW: g.S, hasStrap });
+  return { g, P, seams, fits, holes, cm2, liningCm2, thread, hw: hw.map(([n, v]) => [n, v]) };
+}

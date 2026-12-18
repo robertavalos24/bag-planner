@@ -36,6 +36,12 @@ test('lining pieces go on the LINING layer and skip the stitch line', () => {
   assert.doesNotMatch(dxf, /POLYLINE\n8\nSTITCH/);
 });
 
+test('an open stitch line, like a pocket stitched on three sides, is written open', () => {
+  const open = buildDXF([piece({ stitchOpen: 1, stitch: [[0.5, 9.5], [0.5, 0.5], [9.5, 0.5], [9.5, 9.5]] })]);
+  assert.match(open, /POLYLINE\n8\nSTITCH\n66\n1\n70\n0\n/);
+  assert.match(buildDXF([piece()]), /POLYLINE\n8\nSTITCH\n66\n1\n70\n1\n/);
+});
+
 test('tiling covers the whole sheet with overlapping pages', () => {
   const sheet = { inner: '', x: -10, y: -10, w: 600, h: 400 };
   const { pages, rows, cols } = tilePages(sheet, 'letter');

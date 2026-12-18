@@ -1,0 +1,105 @@
+// Fixed data for the planner: bag styles, sliders, leathers and option lists.
+// Lengths are in centimetres unless a name says mm.
+
+export const STYLES = {
+  tote: { W: 36, H: 32, D: 12, T: 0, R: 3, F: 0, L: 60, S: 2.5 },
+  box: { W: 30, H: 20, D: 16, T: 0, R: 0, F: 0, L: 45, S: 2.5 },
+  bucket: { W: 22, H: 28, D: 0, T: -15, R: 0, F: 0, L: 110, S: 2 },
+  crossbody: { W: 24, H: 17, D: 7, T: 0, R: 3, F: 13, FR: 4, L: 120, S: 2.5 },
+  tophandle: { W: 28, H: 22, D: 10, T: 18, R: 1.5, F: 9.5, FR: 4, L: 32, S: 1.5 },
+  twohandle: { W: 30, H: 22, D: 16, T: 14, R: 1.5, F: 9, FR: 4, L: 38, S: 1.5 },
+  pouch: { W: 25, H: 16, D: 0, T: 0, R: 3, F: 0, L: 0, S: 0 },
+};
+export const STYLE_NAMES = { tote: 'Tote', box: 'Box bag', bucket: 'Bucket', crossbody: 'Crossbody', tophandle: 'Top-handle flap', twohandle: 'Two-handle flap', pouch: 'Pouch' };
+export const hasFlap = (style) => style === 'crossbody' || style === 'tophandle' || style === 'twohandle';
+export const chainStyles = ['tote', 'box', 'crossbody', 'bucket'];
+
+// Shape sliders. A slider applies to a style when it has no show() or show(style) is true.
+export const SL = [
+  { k: 'W', l: 'Width at base', min: 10, max: 60, st: 0.5, show: (s) => s !== 'bucket' },
+  { k: 'W', l: 'Base diameter', min: 10, max: 45, st: 0.5, show: (s) => s === 'bucket' },
+  { k: 'H', l: 'Height', min: 8, max: 50, st: 0.5 },
+  { k: 'D', l: 'Depth (gusset)', min: 3, max: 25, st: 0.5, show: (s) => s !== 'bucket' && s !== 'pouch' },
+  { k: 'T', l: 'Top taper', min: -30, max: 40, st: 1, pct: 1, tip: 'Positive narrows the top, negative flares it' },
+  { k: 'R', l: 'Bottom corner radius', min: 0, max: 12, st: 0.5, show: (s) => s !== 'bucket', tip: 'On the box bag, rounded corners swap the separate sides and base for one gusset strip' },
+  { k: 'F', l: 'Flap length', min: 5, max: 30, st: 0.5, show: hasFlap },
+  { k: 'FR', l: 'Flap corner radius', min: 0, max: 12, st: 0.5, show: hasFlap, tip: '0 for a square flap; large values give a curved, envelope-style edge' },
+  { k: 'L', l: 'Strap length', min: 20, max: 150, st: 1, show: (s) => s !== 'pouch' && s !== 'tophandle' && s !== 'twohandle' },
+  { k: 'L', l: 'Handle length', min: 20, max: 50, st: 0.5, show: (s) => s === 'tophandle' || s === 'twohandle' },
+  { k: 'S', l: 'Strap width', min: 1, max: 6, st: 0.25, show: (s) => s !== 'pouch' },
+];
+export const sliderFor = (k, style) => SL.find((s) => s.k === k && (!s.show || s.show(style)));
+
+export const LT = {
+  pebbled: { n: 'Pebbled calfskin', look: 'Soft, matte, irregular raised grain', thick: 1.6, rough: 0.78, bump: 0.09, clear: 0, waste: 1.25, stiff: true,
+    feel: 'Supple and scratch-hiding. Relaxes a little with use, so the bag softens at the sides.',
+    tips: ['Back the front, back + flap and gusset with 0.8 mm stiffener for a crisp shape.', 'Edges sand and burnish poorly on chrome-tanned grain: use edge paint in two or three coats.', 'Mark on the flesh side; the grain hides most scratches.'] },
+  fine: { n: 'Fine-grain embossed calfskin', look: 'Tight cross-hatched emboss, light sheen', thick: 1.4, rough: 0.48, bump: 0.035, clear: 0.25, waste: 1.2, stiff: false,
+    feel: 'Stiff, light and holds sharp corners and straight lines without stiffener. Very scratch resistant.',
+    tips: ['Holds its own shape: stiffener is optional, only on bags over 32 cm.', 'Shows every misplaced hole, so punch with a guide and a fresh iron.', 'Edge paint gives the cleanest finish.'] },
+  tumbled: { n: 'Tumbled bull calf', look: 'Large, flat, slouchy pebble', thick: 1.8, rough: 0.82, bump: 0.12, clear: 0, waste: 1.3, stiff: true,
+    feel: 'Heavier and softer than pebbled calf. The bag will slump a little unless it is reinforced.',
+    tips: ['Use 1 mm stiffener in the body and 0.5 mm in the flap.', 'Grain varies across the hide: cut front and flap from the same area so they match.', 'Skive the fold lines to half thickness.'] },
+  box: { n: 'Box calf', look: 'Smooth, glazed, high shine', thick: 1.2, rough: 0.16, bump: 0.004, clear: 0.9, waste: 1.35, stiff: true,
+    feel: 'Classic polished leather that deepens to a patina. Shows scratches and water spots.',
+    tips: ['Never mark the grain side: transfer every line from the flesh side.', 'Keep glue off the shiny face; mask with tape while gluing edges.', 'Use 0.8 mm stiffener so the panels stay glassy-flat. Buy extra to work around marks.'] },
+  vegtan: { n: 'Smooth vegetable-tanned', look: 'Satin finish, darkens to a patina', thick: 2.0, rough: 0.5, bump: 0.012, clear: 0.15, waste: 1.25, stiff: false,
+    feel: 'Firm and structured on its own; the colour deepens in sunlight and with handling.',
+    tips: ['Edges sand, dye and burnish beautifully: no edge paint needed.', 'Takes a blind deboss or foil stamp best of any leather: dampen it first.', 'Water-marks easily; condition after assembly.'] },
+  croc: { n: 'Croc-embossed calfskin', look: 'Embossed belly-scale pattern, glossy', thick: 1.4, rough: 0.3, bump: 0.1, clear: 0.6, waste: 1.45, stiff: true,
+    feel: 'Dramatic exotic look on calfskin. The emboss flattens if it is ironed or pressed hard.',
+    tips: ['Line up the scale columns down the front and the flap. Cut the front first, then match the flap to it.', 'Allow about 45% extra leather to match the scales.', 'Glue with a roller, not a press, so the emboss is not crushed.'] },
+  ostrich: { n: 'Ostrich-embossed calfskin', look: 'Raised quill bumps on fine grain', thick: 1.4, rough: 0.55, bump: 0.1, clear: 0.1, waste: 1.4, stiff: true,
+    feel: 'Textured and forgiving, with a quill pattern that hides wear.',
+    tips: ['Centre the densest quill area on the front panel and flap.', 'Holes that land on a quill look uneven: shift the iron by half a tooth if needed.', 'Back with 0.8 mm stiffener.'] },
+  suede: { n: 'Suede', look: 'Velvety, matte nap', thick: 1.2, rough: 1, bump: 0.01, clear: 0, waste: 1.3, stiff: true,
+    feel: 'Soft and rich, but marks and stains easily and has no structure of its own.',
+    tips: ['Needs stiffener everywhere and smooth-leather edge binding or turned edges.', 'Brush the nap one way on every piece and cut all pieces in the same direction.', 'Use a seam allowance of 6 to 8 mm and turned seams rather than painted edges.'] },
+};
+export const LCOL = [['Gold tan', '#a8692e'], ['Chestnut', '#7a4320'], ['Black', '#1f1d1d'], ['Taupe', '#8b7d6b'], ['Chalk', '#e6ded0'], ['Orange', '#d4601f'], ['Oxblood', '#5e1b1e'], ['Forest', '#2f5a3c'], ['Navy', '#22304a'], ['Natural', '#d9b48a']];
+export const EDGE = [['Match the leather', ''], ['Black', '#1b1918'], ['Oxblood', '#5a1418'], ['Tan', '#a8662f'], ['Cream', '#eadfc8'], ['Navy', '#1e2a44'], ['Red', '#b3202a']];
+// leather thickness in mm, with its weight in ounces
+export const THICK = [[1.0, '2.5'], [1.2, '3'], [1.4, '3.5'], [1.6, '4'], [1.8, '4.5'], [2.0, '5'], [2.4, '6'], [2.8, '7'], [3.2, '8']];
+export const PITCH = [2.7, 3.0, 3.38, 3.85, 4.0, 6.0]; // pricking iron spacing, mm
+export const QUILTS = [0, 3, 4, 5, 6.5, 8]; // diamond size, cm; 0 = no quilting
+export const LINING = {
+  none: { n: 'None (unlined)' },
+  pigskin: { n: 'Pigskin lining, 0.6 mm', hide: true },
+  canvas: { n: 'Cotton canvas', fabric: true },
+  microsuede: { n: 'Microsuede', fabric: true },
+};
+export const SEAM_TIPS = {
+  edge: 'Panels are cut to finished size and stitched through, with flush edges that are painted or burnished.',
+  welted: 'A narrow leather strip sits in each panel-to-gusset seam for a raised, harder-wearing edge. Welt strips are added to the cut list.',
+  turned: 'Sewn inside out with a seam allowance, then turned right side out, so no stitching shows. Best for soft leathers and suede.',
+};
+export const LNAME = { serif: 'Classic serif', script: 'Script', block: 'Block', mono: 'Interlocked HC', badge: 'Round badge', word: 'Wordmark' };
+
+// Ranges of the other number controls: [min, max, step]. Lengths in mm.
+export const RANGES = { edge: [2.5, 7, 0.5], sa: [0, 15, 1], logoSize: [1.5, 12, 0.5], punch: [2, 15, 1] };
+
+// Allowed values of each choice.
+export const CHOICES = {
+  units: ['cm', 'in'],
+  ltype: Object.keys(LT),
+  logo: ['none', ...Object.keys(LNAME)],
+  finish: ['deboss', 'foil', 'plate'],
+  logoPos: ['auto', 'front', 'flap', 'corner', 'back'],
+  clasp: ['none', 'turnlock', 'snap'],
+  charm: ['none', 'disc', 'tag'],
+  chain: ['leather', 'chain', 'woven'],
+  hwFinish: ['gold', 'silver', 'gunmetal', 'rose'],
+  seamType: Object.keys(SEAM_TIPS),
+  lining: Object.keys(LINING),
+  pocket: ['none', 'slip', 'zip'],
+  ends: ['square', 'rounded', 'round'],
+  thick: THICK.map(([t]) => t),
+  pitch: PITCH,
+  quilt: QUILTS,
+};
+
+export const DEFAULTS = {
+  style: 'tophandle', units: 'cm', ...STYLES.tophandle, lcol: '#a8692e', ltype: 'pebbled', thick: 1.6, pitch: 3.85, quilt: 0,
+  chain: 'leather', clasp: 'none', edgeCol: '', logo: 'none', hwFinish: 'gold', charm: 'none', engrave: true, finish: 'foil',
+  logoPos: 'auto', logoSize: 4.5, edge: 4, sa: 0, seamType: 'edge', lining: 'none', pocket: 'none', FR: 4, ends: 'square', punch: 5,
+};

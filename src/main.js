@@ -2,271 +2,28 @@ import * as THREE_CORE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { downloadBlob, buildDXF, printTiles } from './exports.js';
-import { seamChecks, fitChecks, dRingFor } from './seams.js';
+import { STYLES, STYLE_NAMES, SL, LT, LCOL, EDGE, THICK, PITCH, SEAM_TIPS, LNAME, DEFAULTS, hasFlap as flapStyle, chainStyles, sliderFor } from './data.js';
+import { roundPoly, offsetPoly, subPath } from './geometry.js';
+import { sanitize } from './design.js';
+import { geo, buildPattern, flapOutline, flapStitch, frontStitch, logoPlace, hasChain as chainOn, formats } from './pattern.js';
 
 const THREE = { ...THREE_CORE, OrbitControls, RoomEnvironment };
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-/* ---------- data ---------- */
-const STYLES={
- tote:{W:36,H:32,D:12,T:0,R:3,F:0,L:60,S:2.5},
- box:{W:30,H:20,D:16,T:0,R:0,F:0,L:45,S:2.5},
- bucket:{W:22,H:28,D:0,T:-15,R:0,F:0,L:110,S:2},
- crossbody:{W:24,H:17,D:7,T:0,R:3,F:13,L:120,S:2.5},
- tophandle:{W:28,H:22,D:10,T:18,R:1.5,F:9.5,L:32,S:1.5},
- twohandle:{W:30,H:22,D:16,T:14,R:1.5,F:9,L:38,S:1.5},
- pouch:{W:25,H:16,D:0,T:0,R:3,F:0,L:0,S:0}};
-const STYLE_NAMES={tote:'Tote',box:'Box bag',bucket:'Bucket',crossbody:'Crossbody',tophandle:'Top-handle flap',twohandle:'Two-handle flap',pouch:'Pouch'};
-const SL=[
- {k:'W',l:'Width at base',min:10,max:60,st:0.5,show:s=>s!=='bucket'},
- {k:'W',l:'Base diameter',min:10,max:45,st:0.5,show:s=>s==='bucket'},
- {k:'H',l:'Height',min:8,max:50,st:0.5},
- {k:'D',l:'Depth (gusset)',min:3,max:25,st:0.5,show:s=>s!=='bucket'&&s!=='pouch'},
- {k:'T',l:'Top taper',min:-30,max:40,st:1,pct:1,tip:'Positive narrows the top, negative flares it'},
- {k:'R',l:'Bottom corner radius',min:0,max:12,st:0.5,show:s=>s!=='bucket'&&s!=='box'},
- {k:'F',l:'Flap length',min:5,max:30,st:0.5,show:s=>s==='crossbody'||s==='tophandle'||s==='twohandle'},
- {k:'L',l:'Strap length',min:20,max:150,st:1,show:s=>s!=='pouch'&&s!=='tophandle'&&s!=='twohandle'},
- {k:'L',l:'Handle length',min:20,max:50,st:0.5,show:s=>s==='tophandle'||s==='twohandle'},
- {k:'S',l:'Strap width',min:1,max:6,st:0.25,show:s=>s!=='pouch'}];
-const LT={
- pebbled:{n:'Pebbled calfskin',look:'Soft, matte, irregular raised grain',thick:1.6,rough:.78,bump:.09,clear:0,waste:1.25,stiff:true,
-  feel:'Supple and scratch-hiding. Relaxes a little with use, so the bag softens at the sides.',
-  tips:['Back the front, back + flap and gusset with 0.8 mm stiffener for a crisp shape.','Edges sand and burnish poorly on chrome-tanned grain: use edge paint in two or three coats.','Mark on the flesh side; the grain hides most scratches.']},
- fine:{n:'Fine-grain embossed calfskin',look:'Tight cross-hatched emboss, light sheen',thick:1.4,rough:.48,bump:.035,clear:.25,waste:1.2,stiff:false,
-  feel:'Stiff, light and holds sharp corners and straight lines without stiffener. Very scratch resistant.',
-  tips:['Holds its own shape: stiffener is optional, only on bags over 32 cm.','Shows every misplaced hole, so punch with a guide and a fresh iron.','Edge paint gives the cleanest finish.']},
- tumbled:{n:'Tumbled bull calf',look:'Large, flat, slouchy pebble',thick:1.8,rough:.82,bump:.12,clear:0,waste:1.3,stiff:true,
-  feel:'Heavier and softer than pebbled calf. The bag will slump a little unless it is reinforced.',
-  tips:['Use 1 mm stiffener in the body and 0.5 mm in the flap.','Grain varies across the hide: cut front and flap from the same area so they match.','Skive the fold lines to half thickness.']},
- box:{n:'Box calf',look:'Smooth, glazed, high shine',thick:1.2,rough:.16,bump:.004,clear:.9,waste:1.35,stiff:true,
-  feel:'Classic polished leather that deepens to a patina. Shows scratches and water spots.',
-  tips:['Never mark the grain side: transfer every line from the flesh side.','Keep glue off the shiny face; mask with tape while gluing edges.','Use 0.8 mm stiffener so the panels stay glassy-flat. Buy extra to work around marks.']},
- vegtan:{n:'Smooth vegetable-tanned',look:'Satin finish, darkens to a patina',thick:2.0,rough:.5,bump:.012,clear:.15,waste:1.25,stiff:false,
-  feel:'Firm and structured on its own; the colour deepens in sunlight and with handling.',
-  tips:['Edges sand, dye and burnish beautifully: no edge paint needed.','Takes a blind deboss or foil stamp best of any leather: dampen it first.','Water-marks easily; condition after assembly.']},
- croc:{n:'Croc-embossed calfskin',look:'Embossed belly-scale pattern, glossy',thick:1.4,rough:.3,bump:.1,clear:.6,waste:1.45,stiff:true,
-  feel:'Dramatic exotic look on calfskin. The emboss flattens if it is ironed or pressed hard.',
-  tips:['Line up the scale columns down the front and the flap. Cut the front first, then match the flap to it.','Allow about 45% extra leather to match the scales.','Glue with a roller, not a press, so the emboss is not crushed.']},
- ostrich:{n:'Ostrich-embossed calfskin',look:'Raised quill bumps on fine grain',thick:1.4,rough:.55,bump:.1,clear:.1,waste:1.4,stiff:true,
-  feel:'Textured and forgiving, with a quill pattern that hides wear.',
-  tips:['Centre the densest quill area on the front panel and flap.','Holes that land on a quill look uneven: shift the iron by half a tooth if needed.','Back with 0.8 mm stiffener.']},
- suede:{n:'Suede',look:'Velvety, matte nap',thick:1.2,rough:1,bump:.01,clear:0,waste:1.3,stiff:true,
-  feel:'Soft and rich, but marks and stains easily and has no structure of its own.',
-  tips:['Needs stiffener everywhere and smooth-leather edge binding or turned edges.','Brush the nap one way on every piece and cut all pieces in the same direction.','Use a seam allowance of 6 to 8 mm and turned seams rather than painted edges.']}};
-const LCOL=[['Gold tan','#a8692e'],['Chestnut','#7a4320'],['Black','#1f1d1d'],['Taupe','#8b7d6b'],['Chalk','#e6ded0'],['Orange','#d4601f'],['Oxblood','#5e1b1e'],['Forest','#2f5a3c'],['Navy','#22304a'],['Natural','#d9b48a']];
-const EDGE=[['Match the leather',''],['Black','#1b1918'],['Oxblood','#5a1418'],['Tan','#a8662f'],['Cream','#eadfc8'],['Navy','#1e2a44'],['Red','#b3202a']];
-const THICK=[[1.0,'2.5'],[1.2,'3'],[1.4,'3.5'],[1.6,'4'],[2.0,'5'],[2.4,'6'],[2.8,'7'],[3.2,'8']];
-const PITCH=[2.7,3.0,3.38,3.85,4.0,6.0];
-const LINING={
- none:{n:'None (unlined)'},
- pigskin:{n:'Pigskin lining, 0.6 mm',hide:true},
- canvas:{n:'Cotton canvas',fabric:true},
- microsuede:{n:'Microsuede',fabric:true}};
-const SEAM_TIPS={
- edge:'Panels are cut to finished size and stitched through, with flush edges that are painted or burnished.',
- welted:'A narrow leather strip sits in each panel-to-gusset seam for a raised, harder-wearing edge. Welt strips are added to the cut list.',
- turned:'Sewn inside out with a seam allowance, then turned right side out, so no stitching shows. Best for soft leathers and suede.'};
-
-const DEFAULTS={style:'tophandle',units:'cm',...STYLES.tophandle,lcol:'#a8692e',ltype:'pebbled',thick:1.6,pitch:3.85,quilt:0,chain:'leather',clasp:'none',edgeCol:'',logo:'none',hwFinish:'gold',charm:'none',engrave:true,finish:'foil',logoPos:'auto',logoSize:4.5,edge:4,sa:0,seamType:'edge',lining:'none',pocket:'none'};
+/* ---------- the design ---------- */
 const STORE_KEY='hc-bag-planner';
 let st={...DEFAULTS};
-try{const s=JSON.parse(localStorage.getItem(STORE_KEY)||'null');if(s&&s.style)st={...st,...s}}catch(e){}
-function tidy(){
- if(!LT[st.ltype])st.ltype='pebbled';
- if(!STYLES[st.style]){st.style='tophandle';Object.assign(st,STYLES.tophandle)}
- if(!['leather','chain','woven'].includes(st.chain))st.chain='leather';
- if(!['gold','silver','gunmetal','rose'].includes(st.hwFinish))st.hwFinish='gold';
- if(!SEAM_TIPS[st.seamType])st.seamType='edge';
- if(!LINING[st.lining])st.lining='none';
- if(!['none','slip','zip'].includes(st.pocket))st.pocket='none';
- for(const k of Object.keys(DEFAULTS))if(typeof st[k]!==typeof DEFAULTS[k])st[k]=DEFAULTS[k];
-}
-tidy();
+try{const s=JSON.parse(localStorage.getItem(STORE_KEY)||'null');if(s&&s.style)st=sanitize(s)}catch(e){}
 
 /* ---------- helpers ---------- */
-const fmt=(cm,d)=>st.units==='in'?(cm/2.54).toFixed(d??(cm<25?2:1))+' in':cm.toFixed(d??1)+' cm';
-const fmtL=cm=>st.units==='in'?(cm/2.54/12>=3?(cm/91.44).toFixed(1)+' yd':(cm/2.54).toFixed(0)+' in'):(cm>=200?(cm/100).toFixed(1)+' m':cm.toFixed(0)+' cm');
-const mm=v=>st.units==='in'?(v/25.4).toFixed(3)+' in':v+' mm';
-const toast=t=>{const e=$('toast');e.textContent=t;e.style.opacity=1;clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.opacity=0,2400)};
-const plen=(p,closed)=>{let L=0;for(let i=1;i<p.length;i++)L+=Math.hypot(p[i][0]-p[i-1][0],p[i][1]-p[i-1][1]);if(closed)L+=Math.hypot(p[0][0]-p.at(-1)[0],p[0][1]-p.at(-1)[1]);return L};
-const area=p=>{let a=0;for(let i=0;i<p.length;i++){const q=p[(i+1)%p.length];a+=p[i][0]*q[1]-q[0]*p[i][1]}return a/2};
-
-// round the corners of a polygon; radii per vertex
-function roundPoly(pts,radii,seg=12){
- const out=[],n=pts.length;
- for(let i=0;i<n;i++){
-  const P=pts[i],r=radii[i]||0;
-  if(!r){out.push(P);continue}
-  const A=pts[(i-1+n)%n],B=pts[(i+1)%n];
-  let v1=[A[0]-P[0],A[1]-P[1]],v2=[B[0]-P[0],B[1]-P[1]];
-  const l1=Math.hypot(...v1),l2=Math.hypot(...v2);v1=[v1[0]/l1,v1[1]/l1];v2=[v2[0]/l2,v2[1]/l2];
-  const th=Math.acos(Math.max(-1,Math.min(1,v1[0]*v2[0]+v1[1]*v2[1])));
-  let t=r/Math.tan(th/2);const tm=Math.min(l1,l2)*0.49;let rr=r;if(t>tm){t=tm;rr=t*Math.tan(th/2)}
-  const bis=[v1[0]+v2[0],v1[1]+v2[1]],bl=Math.hypot(...bis);
-  const C=[P[0]+bis[0]/bl*rr/Math.sin(th/2),P[1]+bis[1]/bl*rr/Math.sin(th/2)];
-  const S=[P[0]+v1[0]*t,P[1]+v1[1]*t],E=[P[0]+v2[0]*t,P[1]+v2[1]*t];
-  let a0=Math.atan2(S[1]-C[1],S[0]-C[0]),a1=Math.atan2(E[1]-C[1],E[0]-C[0]);
-  let da=a1-a0;while(da>Math.PI)da-=2*Math.PI;while(da<-Math.PI)da+=2*Math.PI;
-  for(let j=0;j<=seg;j++){const a=a0+da*j/seg;out.push([C[0]+rr*Math.cos(a),C[1]+rr*Math.sin(a)])}
- }
- return out;
-}
-// offset closed polygon outward by d (negative = inward)
-function offsetPoly(p,d,closed=true){
- const n=p.length,s=area(p)>0?1:-1,out=[];
- const nrm=(a,b)=>{const dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy)||1;return[s*dy/l,-s*dx/l]};
- for(let i=0;i<n;i++){
-  const hasPrev=closed||i>0,hasNext=closed||i<n-1;
-  const n1=hasPrev?nrm(p[(i-1+n)%n],p[i]):null,n2=hasNext?nrm(p[i],p[(i+1)%n]):null;
-  let m=n1&&n2?[n1[0]+n2[0],n1[1]+n2[1]]:(n1||n2);const ml=Math.hypot(...m)||1;m=[m[0]/ml,m[1]/ml];
-  const c=Math.max(0.35,n1?m[0]*n1[0]+m[1]*n1[1]:1);
-  out.push([p[i][0]+m[0]*d/c,p[i][1]+m[1]*d/c]);
- }
- return out;
-}
-// points every 'step' along polyline
-function sample(p,step,closed){
- const pts=closed?[...p,p[0]]:p,out=[];let carry=0;
- for(let i=1;i<pts.length;i++){
-  const a=pts[i-1],b=pts[i],L=Math.hypot(b[0]-a[0],b[1]-a[1]);if(!L)continue;
-  let t=carry;while(t<=L){out.push([a[0]+(b[0]-a[0])*t/L,a[1]+(b[1]-a[1])*t/L,(b[0]-a[0])/L,(b[1]-a[1])/L]);t+=step}
-  carry=t-L;
- }
- return out;
-}
-
-/* ---------- geometry of the design ---------- */
-function geo(){
- const s=st.style,W=st.W,H=st.H,D=s==='pouch'?1.2:(s==='bucket'?st.W:st.D),Wt=Math.max(4,W*(1-st.T/100));
- const R=s==='box'?0:(s==='bucket'?0:Math.min(st.R,W/2-0.5,H/2));
- const sideLen=Math.hypot(H,(W-Wt)/2);
- const prof=roundPoly([[-Wt/2,H],[-W/2,0],[W/2,0],[Wt/2,H]],[0,R,R,0]); // open U = this list
- return{s,W,H,D,Wt,R,sideLen,prof,U:plen(prof,false),F:st.F,L:st.L,S:st.S,flapR:Math.min(Wt/4,st.F/2,4)};
-}
-
-/* ---------- leather pieces ---------- */
-function leather(){
- const g=geo(),e=st.edge/10,sa=st.sa/10,pitch=st.pitch/10,P=[];
- const rect=(w,h)=>[[0,0],[w,0],[w,h],[0,h]];
- const front=g.prof.map(p=>[...p]);
- if(g.s==='bucket'){
-  const R1=g.W/2,R2=g.Wt/2,ov=1.5;
-  P.push({name:'Base',count:1,poly:Array.from({length:120},(_,i)=>[R1*Math.cos(i/120*2*Math.PI),R1*Math.sin(i/120*2*Math.PI)]),dims:'Ø '+fmt(g.W)});
-  let wall;
-  if(Math.abs(R1-R2)<0.05){wall=rect(2*Math.PI*R1+ov,g.H)}
-  else{
-   // a tapered wall is part of a cone: unroll it into an annular sector
-   const big=Math.max(R1,R2),small=Math.min(R1,R2),sl=Math.hypot(g.H,big-small),Ro=big*sl/(big-small),Ri=Ro-sl,th=2*Math.PI*big/Ro+ov/Ro,n=90,o=[];
-   for(let i=0;i<=n;i++){const a=-th/2+th*i/n;o.push([Ro*Math.sin(a),-Ro*Math.cos(a)])}
-   for(let i=n;i>=0;i--){const a=-th/2+th*i/n;o.push([Ri*Math.sin(a),-Ri*Math.cos(a)])}
-   wall=R2>R1?o.map(p=>[p[0],-p[1]]):o;
-  }
-  P.push({name:'Side wall',count:1,quilt:1,poly:wall,dims:fmt(2*Math.PI*R1)+' around base',note:'includes 1.5 cm overlap for the back seam'});
-  if(!hasChain())P.push({name:'Strap',count:1,poly:rect(g.L,g.S),dims:fmt(g.L)+' × '+fmt(g.S),spine:1});
-  else P.push({name:'Strap',count:1,poly:rect(g.L,g.S),dims:fmt(g.L)+' × '+fmt(g.S),spine:1});
- }else{
-  if(g.s==='crossbody'||g.s==='tophandle'||g.s==='twohandle'){
-   P.push({name:'Front',count:1,quilt:1,poly:front,dims:fmt(g.W)+' × '+fmt(g.H)});
-   // each 90° fold over the gusset takes about one leather thickness of extra length
-   const t=st.thick/10,top=g.H+g.D+g.F+2*t;
-   P.push({name:'Back + flap',count:1,quilt:1,poly:roundPoly([[-g.W/2,0],[g.W/2,0],[g.Wt/2,g.H],[g.Wt/2,top],[-g.Wt/2,top],[-g.Wt/2,g.H]],[g.R,g.R,0,g.flapR,g.flapR,0]),folds:[g.H+t/2,g.H+g.D+1.5*t],foldW:g.Wt/2,dims:fmt(g.W)+' × '+fmt(top),note:`fold at the dashed lines; includes ${mm(2*st.thick)} fold allowance; skive folds to half thickness`});
-  }else P.push({name:'Front / back',count:2,quilt:1,poly:front,dims:fmt(g.W)+' × '+fmt(g.H)});
-  if(g.s==='box'){
-   P.push({name:'Side',count:2,poly:rect(g.D,g.sideLen),dims:fmt(g.D)+' × '+fmt(g.sideLen)});
-   P.push({name:'Base',count:1,poly:rect(g.W,g.D),dims:fmt(g.W)+' × '+fmt(g.D)});
-  }else if(g.s!=='pouch')P.push({name:'Gusset',count:1,poly:rect(g.D,g.U),dims:fmt(g.D)+' × '+fmt(g.U),note:'one strip: up one side, across the base, up the other'});
-  if(g.s==='tote'||g.s==='box')P.push({name:'Handle',count:2,poly:rect(g.L,g.S),dims:fmt(g.L)+' × '+fmt(g.S),spine:1});
-  if(g.s==='twohandle')P.push({name:'Handle',count:4,poly:rect(g.L,g.S*2.2),dims:fmt(g.L)+' × '+fmt(g.S*2.2),spine:1,note:'2 per handle, rolled around cord filler'});
-  if(g.s==='tophandle')P.push({name:'Handle',count:2,poly:rect(g.L,g.S*2.2),dims:fmt(g.L)+' × '+fmt(g.S*2.2),spine:1,note:'roll around cord filler, cut 2 and stitch as one'});
-  if(g.s==='crossbody')P.push({name:'Strap',count:1,poly:rect(g.L,g.S),dims:fmt(g.L)+' × '+fmt(g.S),spine:1});
- }
- // chain straps replace leather straps
- const hw=[];
- if(hasChain()){
-  const idx=P.findIndex(p=>p.name==='Strap'||p.name==='Handle');
-  if(idx>=0){
-   const cnt=P[idx].count;P.splice(idx,1);
-   hw.push([`Metal purse chain, 8–10 mm`,fmt(g.L*cnt)+(cnt>1?` (2 × ${fmt(g.L)})`:'')]);
-   hw.push(['Jump rings or D-rings',cnt*2+'']);
-   hw.push(['Leather tabs to hold the rings',cnt*2+' × '+fmt(6)+' × '+fmt(1.5)]);
-   if(st.chain==='woven')P.push({name:'Weaving lace',count:cnt,poly:[[0,0],[g.L*1.3,0],[g.L*1.3,1.2],[0,1.2]],dims:fmt(g.L*1.3)+' × '+fmt(1.2),spine:1,nostitch:1,note:'skive thin, fold and weave through the chain'});
-  }
- }
- if(!hasChain()&&(g.s==='crossbody'||g.s==='bucket'))hw.push([`D-rings, ${dRingFor(g.S)} mm inside width`,`2, to fit the ${fmt(g.S)} strap, each on a leather tab`]);
- if(g.s==='pouch')hw.push(['Metal zip with pull',fmt(Math.ceil(g.Wt-1))+' or the next stock length up']);
- if(hasFlap()&&st.clasp==='turnlock')hw.push(['Twist-lock clasp set (plate, turn piece, flap ring)','1']);
- if(hasFlap()&&st.clasp==='snap')hw.push(['Magnetic snap, 14–18 mm','1 pair']);
- if(st.quilt>0)hw.push(['3 mm foam or felt backing, plus lining for quilted panels','same size as quilted pieces']);
- if(st.logo!=='none'){
-  const pl=logoPlace(g),fin={deboss:'blind deboss: brass stamp pressed into damp veg-tan before assembly',foil:'gold foil: hot-foil stamp with a brass die, before assembly',plate:'metal plate: engraved, fixed with prongs or screws before lining'}[st.finish];
-  hw.push([`Hook & Chain logo, ${LNAME[st.logo]}, ${fmt(pl.w)} wide`,fin]);
-  const tgt=pl.pos==='flap'?P.find(p=>p.name==='Back + flap'):pl.pos==='back'?(P.find(p=>p.name==='Back + flap')||P.find(p=>p.name==='Front / back')):P.find(p=>/Front/.test(p.name));
-  if(tgt&&g.s!=='bucket')tgt.logo={x:pl.x,y:pl.pos==='flap'?g.H+g.D+(g.H-pl.y):pl.y,w:pl.w,h:pl.h,flip:pl.pos==='flap'};
- }
- const fn={gold:'gold',silver:'palladium (silver)',gunmetal:'gunmetal',rose:'rose gold'}[st.hwFinish];
- if(hw.length||st.charm!=='none')hw.push(['Metal finish for all hardware',fn]);
- if(st.engrave&&hasFlap()&&st.clasp==='turnlock')hw.push(['Clasp engraving','H&C '+LNAME[brandStyle()].toLowerCase()+', laser engraved']);
- if(st.engrave&&(g.s==='tote'||g.s==='box'))hw.push(['Branded double-cap rivets, 8 mm',(hasChain()?'4':'8')+', stamped H&C']);
- if(st.charm==='disc')hw.push(['Logo charm','32 mm engraved disc on a 14 mm split ring']);
- if(st.charm==='tag')hw.push(['Leather hang tag','3.2 × 5 cm, H&C stamped, with eyelet and split ring']);
- const ltp=LT[st.ltype];if(ltp&&ltp.stiff){const sa2=P.filter(p=>p.quilt||p.name==='Gusset'||p.name==='Side'||p.name==='Base').reduce((a,p)=>a+Math.abs(area(p.poly))*p.count,0);hw.push(['Stiffener (bonded leather or Salpa), 0.8 mm',(sa2/929.03).toFixed(1)+' sq ft, cut 3 mm inside the stitch line'])}
- if(st.edgeCol)hw.push(['Edge paint',(EDGE.find(x=>x[1]===st.edgeCol)||['custom'])[0]]);
- // welted seams: a strip sits in each panel-to-gusset seam
- if(st.seamType==='welted'){
-  const wl=g.s==='bucket'?2*Math.PI*g.W/2:g.s==='box'?2*g.sideLen+g.W:g.U,wc=g.s==='bucket'||g.s==='pouch'?1:2;
-  P.push({name:'Welt',count:wc,poly:rect(wl,1),dims:fmt(wl)+' × '+fmt(1),spine:1,nostitch:1,welt:1,note:'stitched through with the seam; skive to half thickness'});
- }
- // lining: a copy of each body panel, 1.5 mm smaller so it sits flat inside
- const lin=LINING[st.lining];
- if(st.lining!=='none'){
-  for(const p of P.filter(x=>!x.spine&&!x.welt))P.push({name:p.name+' lining',count:p.count,poly:offsetPoly(area(p.poly)<0?[...p.poly].reverse():p.poly,-0.15),dims:p.dims,nostitch:1,lining:1,folds:p.folds,foldW:p.foldW&&p.foldW-0.15});
- }
- if(st.pocket!=='none'){
-  const pw=Math.round(Math.min((g.s==='bucket'?Math.PI*g.Wt*0.3:g.Wt*0.65),20)*2)/2,ph=Math.round(Math.min(g.H*0.55,15)*2)/2;
-  const inLining=st.lining!=='none';
-  if(st.pocket==='slip')P.push({name:'Slip pocket',count:1,poly:rect(pw,ph),dims:fmt(pw)+' × '+fmt(ph),nostitch:inLining?1:0,lining:inLining?1:0,note:inLining?'fold the top edge over 1 cm, sew to the back lining on three sides':'stitch to the inside of the back on three sides'});
-  else{
-   P.push({name:'Zip pocket bag',count:1,poly:rect(pw+2,ph*2+2),dims:fmt(pw+2)+' × '+fmt(ph*2+2),nostitch:1,lining:inLining?1:0,note:'fold in half behind a zip opening cut into the back lining'});
-   hw.push(['Pocket zip',fmt(pw)+' opening, closed-end zip']);
-  }
- }
- let holes=0,thread=0,cm2=0,liningCm2=0;
- for(const p of P){
-  const xs=p.poly.map(q=>q[0]),ys=p.poly.map(q=>q[1]);
-  if(!p.folds&&Math.max(...ys)-Math.min(...ys)>1.3*(Math.max(...xs)-Math.min(...xs)))p.poly=p.poly.map(([x,y])=>[y,-x]);
-  if(area(p.poly)<0)p.poly.reverse();
-  p.cut=sa>0?offsetPoly(p.poly,sa):p.poly;
-  p.stitch=sa>0?p.poly:offsetPoly(p.poly,-e);
-  p.holes=p.nostitch?[]:sample(p.stitch,pitch,true);
-  if(p.quilt&&st.quilt>0)thread+=Math.abs(area(p.poly))*2*Math.SQRT2/st.quilt*p.count*0.6;
-  holes+=p.holes.length*p.count;if(p.lining)liningCm2+=Math.abs(area(p.cut))*p.count;else cm2+=Math.abs(area(p.cut))*p.count;
- }
- // seams that join pieces, with matching hole counts
- const seams=[],sl=len=>Math.round(len/pitch)+1;
- const fU=plen(offsetPoly(g.prof,-e,false),false),run=fU-2*e;
- if(g.s==='bucket'){
-  seams.push(['Base ↔ side wall',2*Math.PI*(g.W/2-e)]);seams.push(['Side wall back seam',Math.hypot(g.H,(g.W-g.Wt)/2)]);seams.push(['Top edge',Math.PI*g.Wt]);
- }else if(g.s==='pouch'){seams.push(['Front ↔ back',run])}
- else if(g.s==='box'){seams.push(['Front ↔ sides + base',run],['Back ↔ sides + base',run],['Base ↔ sides',2*g.D])}
- else{seams.push(['Front ↔ gusset',run],[hasFlap()?'Back + flap ↔ gusset':'Back ↔ gusset',run])}
- if(hasFlap())seams.push(['Flap edge',2*(g.F)+g.Wt]);
- for(const p of P)if(p.spine&&!p.nostitch)thread+=plen(p.stitch,true)*p.count;
- thread+=seams.reduce((a,s)=>a+s[1],0)+(g.s!=='bucket'?2*g.Wt:0);
- // saddle stitch: two needles each run the seam and pass through the stack at every hole
- const stack=(st.seamType==='welted'?3:2)*st.thick/10;
- const tl=(thread*2+2*(thread/pitch)*stack)*1.1+60;
- if(st.lining!=='none'){
-  if(lin.fabric)hw.push([`Lining: ${lin.n.toLowerCase()}`,`${fmtL(liningCm2*1.15/140)} of 140 cm wide fabric`]);
-  else hw.push([`Lining: ${lin.n.toLowerCase()}`,`${(liningCm2*1.2/929.03).toFixed(1)} sq ft`]);
-  hw.push(['Contact cement or lining adhesive','to bond lining to each panel before stitching']);
- }
- const checks=seamChecks(g,{edge:e,pitch,frontStitch:fU});
- const hasStrapPiece=P.some(p=>(p.name==='Strap'||p.name==='Handle')&&!/cord/.test(p.note||''));
- const fits=fitChecks(g,{edge:e,clasp:st.clasp,hasFlap:hasFlap(),logo:st.logo!=='none'?logoPlace(g):null,strapW:g.S,hasStrap:hasStrapPiece});
- return{g,P,seams:seams.map(([n,l])=>({n,l,h:n==='Base ↔ side wall'||n==='Top edge'?Math.round(l/pitch):sl(l)})),checks,fits,holes,cm2,liningCm2,thread:tl,hw};
-}
+const fmt=(cm,d)=>formats(st.units).fmt(cm,d);
+const fmtL=cm=>formats(st.units).fmtL(cm);
+const mm=v=>formats(st.units).mm(v);
+const toast=(t,ms=2400)=>{const e=$('toast');e.textContent=t;e.style.opacity=1;clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.opacity=0,ms)};
+const hasFlap=()=>flapStyle(st.style);
+const hasChain=()=>chainOn(st);
 
 /* ---------- 3D ---------- */
 let R3=null;
@@ -291,6 +48,15 @@ function init3D(){
   const loop=()=>{ctr.update();renderer.render(scene,cam);requestAnimationFrame(loop)};loop();
  }catch(e){console.error(e);$('err').style.display='grid';R3=null}
 }
+// Free everything a rebuilt model no longer uses: geometry, materials and their textures.
+const TEX_KEYS=['map','bumpMap','alphaMap','normalMap','roughnessMap','emissiveMap'];
+function disposeTree(root){
+ root.traverse(o=>{
+  if(o.geometry)o.geometry.dispose();
+  for(const m of o.material?[].concat(o.material):[]){for(const k of TEX_KEYS)if(m[k])m[k].dispose();m.dispose()}
+ });
+ root.clear();
+}
 const texCache={};
 function rnd(seed){let s=seed>>>0;return()=>(s=(s*1664525+1013904223)>>>0)/4294967296}
 function heightCanvas(type){
@@ -308,15 +74,19 @@ function heightCanvas(type){
  return c;
 }
 const hCache={};
+const heightOf=type=>hCache[type]||(hCache[type]=heightCanvas(type));
+const OVERLAY={box:.15,suede:.45,pebbled:.2,tumbled:.18,croc:.4,ostrich:.3};
+// the leather's colour with its grain laid over it, at any size
+function grainCanvas(type,col,size){
+ const c=document.createElement('canvas');c.width=c.height=size;const x=c.getContext('2d');
+ x.fillStyle=col;x.fillRect(0,0,size,size);x.globalAlpha=OVERLAY[type]??.3;x.globalCompositeOperation='overlay';x.drawImage(heightOf(type),0,0,size,size);
+ return c;
+}
 function leatherTex(type,col){
  const key=type+col;if(texCache[key])return texCache[key];
- const h=hCache[type]||(hCache[type]=heightCanvas(type));
- const c=document.createElement('canvas');c.width=c.height=512;const x=c.getContext('2d');
- x.fillStyle=col;x.fillRect(0,0,512,512);x.globalAlpha={box:.15,suede:.45,pebbled:.2,tumbled:.18,croc:.4,ostrich:.3}[type]??.3;x.globalCompositeOperation='overlay';x.drawImage(h,0,0);
- x.globalCompositeOperation='source-over';x.globalAlpha=1;
- const map=new THREE.CanvasTexture(c),bump=new THREE.CanvasTexture(h);
+ const c=grainCanvas(type,col,512),map=new THREE.CanvasTexture(c),bump=new THREE.CanvasTexture(heightOf(type));
  for(const t of[map,bump]){t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=8}map.encoding=THREE.sRGBEncoding;
- return texCache[key]={map,bump,c};
+ return texCache[key]={map,bump};
 }
 function quiltTex(col){
  const key='quilt'+col;if(texCache[key])return texCache[key];
@@ -331,6 +101,7 @@ function quiltTex(col){
  return texCache[key]=t;
 }
 function shade(hex,amt){const n=parseInt(hex.slice(1),16);let r=n>>16,g=n>>8&255,b=n&255;const f=v=>Math.max(0,Math.min(255,Math.round(amt<0?v*(1+amt):v+(255-v)*amt)));return`rgb(${f(r)},${f(g)},${f(b)})`}
+// every material gets its own copies of the shared textures, so disposing a model never frees the cache
 function mat(rx,ry,quilted){
  if(quilted&&st.quilt>0){const t=quiltTex(st.lcol).clone();t.needsUpdate=true;t.repeat.set(1/st.quilt,1/st.quilt);return new THREE.MeshStandardMaterial({map:t,bumpMap:t,bumpScale:0.35,roughness:0.45,side:THREE.DoubleSide})}
  const lt=LT[st.ltype],T=leatherTex(st.ltype,st.lcol),map=T.map.clone(),bump=T.bump.clone();map.needsUpdate=bump.needsUpdate=true;
@@ -338,8 +109,10 @@ function mat(rx,ry,quilted){
  return new THREE.MeshPhysicalMaterial({map,bumpMap:bump,bumpScale:lt.bump,roughness:lt.rough,clearcoat:lt.clear,clearcoatRoughness:.25,metalness:0,side:THREE.DoubleSide,envMapIntensity:st.ltype==='suede'?.3:1});
 }
 const LOGOS=[['none','None','Outfit'],['serif','H&amp;C','Playfair Display'],['script','H&amp;C','Great Vibes'],['block','H&amp;C','Bebas Neue'],['mono','HC','Cinzel'],['badge','◯','Cinzel'],['word','HOOK &amp; CHAIN','Cinzel']];
-const LNAME={serif:'Classic serif',script:'Script',block:'Block',mono:'Interlocked HC',badge:'Round badge',word:'Wordmark'};
+// logo artwork, drawn once per style (and again once the web fonts have loaded)
+const logoCache={};
 function logoCanvas(style){
+ if(logoCache[style])return logoCache[style];
  const wide=style==='word',c=document.createElement('canvas');c.width=wide?1536:512;c.height=wide?256:512;const x=c.getContext('2d'),W=c.width,H=c.height;
  x.fillStyle='#000';x.fillRect(0,0,W,H);x.fillStyle=x.strokeStyle='#fff';x.textAlign='center';x.textBaseline='middle';
  const t=(txt,font,y=H/2)=>{x.font=font;x.fillText(txt,W/2,y)};
@@ -352,19 +125,11 @@ function logoCanvas(style){
   const ring=(txt,start,dir)=>{const r=198,step=0.155,a0=start-dir*step*(txt.length-1)/2;[...txt].forEach((ch,i)=>{const a=a0+dir*step*i;x.save();x.translate(W/2+r*Math.cos(a),H/2+r*Math.sin(a));x.rotate(a+dir*Math.PI/2);x.fillText(ch,0,0);x.restore()})};
   ring('HOOK & CHAIN',-Math.PI/2,1);ring('HANDMADE',Math.PI/2,-1)}
  else if(style==='word'){x.letterSpacing='22px';t('HOOK & CHAIN','700 170px Cinzel, Georgia, serif',H*0.54)}
- return{c,asp:W/H};
-}
-function logoPlace(g){
- const flap=hasFlap(),pos=st.logoPos==='auto'?(flap?'flap':'front'):st.logoPos,{asp}=logoCanvas(st.logo),w=st.logoSize*(asp>2?2.2:1),h=w/asp;
- if(g.s==='bucket')return{pos:'front',x:0,y:g.H*0.55,w,h};
- if(pos==='flap'&&flap)return{pos,x:0,y:g.H-g.F*0.5,w,h};
- if(pos==='corner')return{pos,x:g.W/2-g.R-w*0.5-1.5,y:h*0.5+1.8,w,h};
- if(pos==='back')return{pos,x:0,y:g.H*0.55,w,h};
- return{pos:'front',x:0,y:flap?Math.min(g.H*0.45,(g.H-g.F)*0.5):g.H*0.55,w,h};
+ return logoCache[style]={c,asp:W/H};
 }
 function addLogo(g,group,leatherCol){
  if(st.logo==='none')return;
- const pl=logoPlace(g),{c}=logoCanvas(st.logo),am=new THREE.CanvasTexture(c),thick=st.thick/10;
+ const pl=logoPlace(st,g),{c}=logoCanvas(st.logo),am=new THREE.CanvasTexture(c),thick=st.thick/10;
  let z=pl.pos==='flap'?g.D/2+thick*1.5+0.08:g.D/2+0.08;if(g.s==='bucket')z=(g.W+g.Wt)/4+0.1;
  const flip=pl.pos==='back'?-1:1;z*=flip;
  const decal=(w,h,m,zz)=>{const me=new THREE.Mesh(new THREE.PlaneGeometry(w,h),m);me.position.set(pl.x,pl.y,zz);if(flip<0)me.rotation.y=Math.PI;group.add(me);return me};
@@ -392,8 +157,6 @@ function addCharm(g,group){
   const eye=new THREE.Mesh(new THREE.TorusGeometry(0.35,0.1,8,20),gold());eye.position.set(x,y-2.6,z+0.12);group.add(eye)}
 }
 function edgeM(){return st.edgeCol?new THREE.MeshStandardMaterial({color:new THREE.Color(st.edgeCol).convertSRGBToLinear(),roughness:.35}):mat(1,1)}
-const hasChain=()=>st.chain!=='leather'&&['tote','box','crossbody','bucket'].includes(st.style);
-const hasFlap=()=>st.style==='crossbody'||st.style==='tophandle'||st.style==='twohandle';
 function chainAlong(c,group){
  const len=c.getLength(),pitch=1.5,n=Math.floor(len/pitch),tor=new THREE.TorusGeometry(0.62,0.15,8,20);tor.scale(1.35,1,1);
  const im=new THREE.InstancedMesh(tor,gold(),n),m4=new THREE.Matrix4(),q=new THREE.Quaternion(),q2=new THREE.Quaternion(),X=new THREE.Vector3(1,0,0),one=new THREE.Vector3(1,1,1);
@@ -403,10 +166,9 @@ function chainAlong(c,group){
 function build3D(){
  if(!R3)return;
  const {group}=R3;
- group.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material){if(o.material.map)o.material.map.dispose();o.material.dispose()}});
- group.clear();
- const g=geo(),add=(geom,m)=>{const me=new THREE.Mesh(geom,m);me.castShadow=me.receiveShadow=true;group.add(me);return me};
- const thick=st.thick/10,unit=mat(1,1);
+ disposeTree(group);
+ const g=geo(st),add=(geom,m)=>{const me=new THREE.Mesh(geom,m);me.castShadow=me.receiveShadow=true;group.add(me);return me};
+ const thick=st.thick/10,unit=mat(1,1),e=st.edge/10;
  const stitchLines=[];
  if(g.s==='bucket'){
   const N=120,R1=g.W/2,R2=g.Wt/2,pos=[],uv=[],idx=[];
@@ -418,11 +180,11 @@ function build3D(){
   const bu=base.attributes.uv;for(let i=0;i<bu.count;i++)bu.setXY(i,(bu.getX(i)-.5)*g.W,(bu.getY(i)-.5)*g.W);add(base,unit);
   const ring=(rr,y,n)=>{const p=[];for(let i=0;i<n;i++){const a=i/n*Math.PI*2;p.push(new THREE.Vector3(Math.sin(a)*rr,y,Math.cos(a)*rr))}return p};
   const rim=new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ring(R2,g.H,64),true),128,thick,8,true);add(rim,edgeM());
-  const e=st.edge/10;const rb=R1+(R2-R1)*e/g.H,rt=R1+(R2-R1)*(g.H-e)/g.H;
+  const rb=R1+(R2-R1)*e/g.H,rt=R1+(R2-R1)*(g.H-e)/g.H;
   stitchLines.push({pts:ring(rb+0.04,e,240),closed:true,n:'radial'});stitchLines.push({pts:ring(rt+0.04,g.H-e,240),closed:true,n:'radial'});
   stitchLines.push({pts:[new THREE.Vector3(0,e,-(rb+0.04)),new THREE.Vector3(0,g.H-e,-(rt+0.04))],closed:false,n:'radial'});
  }else{
-  const D=g.D,closed=g.prof,shp=new THREE.Shape(closed.map(p=>new THREE.Vector2(p[0],p[1])));
+  const D=g.D,shp=new THREE.Shape(g.prof.map(p=>new THREE.Vector2(p[0],p[1])));
   for(const z of[D/2,-D/2]){const fg=new THREE.ShapeGeometry(shp,16);fg.translate(0,0,z);add(fg,mat(1,1,1))}
   if(g.s!=='pouch'){
    const U=g.prof,pos=[],uv=[],idx=[];let acc=0;
@@ -431,24 +193,24 @@ function build3D(){
    const gg=new THREE.BufferGeometry();gg.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));gg.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));gg.setIndex(idx);gg.computeVertexNormals();add(gg,unit);
   }else{
    // pouch: puffed sides closed by a rolled seam
-   const U=g.prof;const c=new THREE.CatmullRomCurve3(U.map(p=>new THREE.Vector3(p[0],p[1],0)));add(new THREE.TubeGeometry(c,160,0.65,10,false),mat(1,1));
+   const c=new THREE.CatmullRomCurve3(g.prof.map(p=>new THREE.Vector3(p[0],p[1],0)));add(new THREE.TubeGeometry(c,160,0.65,10,false),mat(1,1));
   }
   const W2=g.Wt/2,top=[[-W2,D/2],[W2,D/2],[W2,-D/2],[-W2,-D/2]].map(p=>new THREE.Vector3(p[0],g.H,p[1]));
   const cp=new THREE.CurvePath();for(let i=0;i<4;i++)cp.add(new THREE.LineCurve3(top[i],top[(i+1)%4]));
   add(new THREE.TubeGeometry(cp,200,thick,6,true),edgeM());
   if(g.s==='pouch'){const zip=new THREE.Mesh(new THREE.BoxGeometry(g.Wt-1,0.5,0.8),gold());zip.position.set(0,g.H+0.1,0);group.add(zip)}
-  const e=st.edge/10,inU=offsetPoly(g.prof,-e,false);
-  for(const z of[D/2+0.03,-D/2-0.03]){
-   stitchLines.push({pts:inU.map(p=>new THREE.Vector3(p[0],p[1],z)),n:new THREE.Vector3(0,0,Math.sign(z))});
-   stitchLines.push({pts:[new THREE.Vector3(-W2+e,g.H-e,z),new THREE.Vector3(W2-e,g.H-e,z)],n:new THREE.Vector3(0,0,Math.sign(z))});
-  }
+  // the panels' stitch line, the same line the pattern punches
+  const fs=frontStitch(g,e);
+  for(const z of[D/2+0.03,-D/2-0.03])stitchLines.push({pts:fs.map(p=>new THREE.Vector3(p[0],p[1],z)),closed:true,n:new THREE.Vector3(0,0,Math.sign(z))});
   if(g.s!=='pouch'){const out=offsetPoly(g.prof,0.03,false);for(const z of[D/2-e,-D/2+e])stitchLines.push({pts:out.map(p=>new THREE.Vector3(p[0],p[1],z)),n:'path'})}
   if(hasFlap()){
    const tp=new THREE.PlaneGeometry(g.Wt,D);tp.rotateX(-Math.PI/2);tp.translate(0,g.H+thick*1.2,0);add(tp,mat(g.Wt,D));
-   const fp=roundPoly([[-W2,0],[W2,0],[W2,-g.F],[-W2,-g.F]],[0,0,g.flapR,g.flapR]);
-   const fsh=new THREE.Shape(fp.map(p=>new THREE.Vector2(p[0],p[1])));const fg=new THREE.ShapeGeometry(fsh,16);fg.translate(0,g.H,D/2+thick*1.5);add(fg,mat(1,1,1));
+   // the flap is the same outline as the flap end of the back + flap pattern piece
+   const fsh=new THREE.Shape(flapOutline(g).map(p=>new THREE.Vector2(p[0],p[1])));const fg=new THREE.ShapeGeometry(fsh,16);fg.translate(0,g.H,D/2+thick*1.5);add(fg,mat(1,1,1));
    const hinge=new THREE.Mesh(new THREE.CylinderGeometry(thick*1.6,thick*1.6,g.Wt,16,1,false),mat(1,1));hinge.rotation.z=Math.PI/2;hinge.position.set(0,g.H+thick*.4,D/2+thick*.4);group.add(hinge);
-   const fi=offsetPoly(fp.reverse(),-e,true);stitchLines.push({pts:[...fi,fi[0]].filter(p=>p[1]<-e*0.5).map(p=>new THREE.Vector3(p[0],g.H+p[1],D/2+thick*1.5+0.03)),n:new THREE.Vector3(0,0,1)});
+   // flap stitching: down one side, round the corners and back up the other side
+   const fl=flapStitch(g,e),edge=subPath(fl,fl[1],fl[0]);
+   stitchLines.push({pts:edge.map(p=>new THREE.Vector3(p[0],g.H+p[1],D/2+thick*1.5+0.03)),n:new THREE.Vector3(0,0,1)});
   }
  }
  // straps / handles
@@ -523,7 +285,7 @@ function camTo(v){
  for(const b of document.querySelectorAll('#vbar [data-cam]'))b.setAttribute('aria-pressed',b.dataset.cam===v);
 }
 /* ---------- drag handles ---------- */
-const NAMES={W:'Width',H:'Height',D:'Depth',T:'Top taper',R:'Corner radius',F:'Flap',L:'Strap'};
+const NAMES={W:'Width',H:'Height',D:'Depth',T:'Top taper',R:'Corner radius',F:'Flap',FR:'Flap corners',L:'Strap'};
 function handleDefs(g){
  const V=(x,y,z)=>new THREE.Vector3(x,y,z),hs=[],fz=g.D/2;
  if(g.s==='bucket'){
@@ -535,132 +297,177 @@ function handleDefs(g){
   hs.push({k:'H',p:V(0,g.H,fz),a:V(0,1,0),f:p=>p.y});
   hs.push({k:'T',p:V(g.Wt/2,g.H,fz),a:V(1,0,0),f:p=>(1-2*p.x/g.W)*100});
   if(g.s!=='pouch')hs.push({k:'D',p:V(0,0,fz),a:V(0,0,1),f:p=>2*p.z});
-  if(g.s!=='box')hs.push({k:'R',p:V(g.W/2-g.R,0,fz),a:V(-1,0,0),f:p=>g.W/2-p.x});
-  if(hasFlap())hs.push({k:'F',p:V(0,g.H-g.F,fz+0.5),a:V(0,-1,0),f:p=>g.H-p.y});
+  hs.push({k:'R',p:V(g.W/2-g.R,0,fz),a:V(-1,0,0),f:p=>g.W/2-p.x});
+  if(hasFlap()){hs.push({k:'F',p:V(0,g.H-g.F,fz+0.5),a:V(0,-1,0),f:p=>g.H-p.y});hs.push({k:'FR',p:V(g.Wt/2-g.flapR,g.H-g.F,fz+0.6),a:V(-1,0,0),f:p=>g.Wt/2-p.x})}
  }
  if(R3.strap)hs.push({k:'L',p:R3.strap.clone(),a:V(0,1,0),rel:1,f:(p,p0)=>g.L+(p.y-p0.y)*2.2});
  return hs;
 }
-function rangeOf(k){const d=SL.find(s=>s.k===k&&(!s.show||s.show(st.style)));return d||{min:0,max:100,st:1}}
+const rangeOf=k=>sliderFor(k,st.style)||{min:0,max:100,st:1};
 function buildHandles(g){
- const hg=R3.hg;hg.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose()});hg.clear();
+ disposeTree(R3.hg);
  if(!R3.showH)return;
  const rad=Math.max(0.7,Math.max(g.W,g.H)*0.028);
  for(const h of handleDefs(g)){
   const m=new THREE.Mesh(new THREE.SphereGeometry(rad,20,14),new THREE.MeshBasicMaterial({color:new THREE.Color(0xf2c14e).convertSRGBToLinear(),depthTest:false,transparent:true}));
-  m.position.copy(h.p);m.renderOrder=10;m.userData=h;hg.add(m);
+  m.position.copy(h.p);m.renderOrder=10;m.userData=h;R3.hg.add(m);
   const ring=new THREE.Mesh(new THREE.SphereGeometry(rad*1.35,20,14),new THREE.MeshBasicMaterial({color:0x2b1d14,depthTest:false,transparent:true,opacity:.55}));
-  ring.position.copy(h.p);ring.renderOrder=9;hg.add(ring);
+  ring.position.copy(h.p);ring.renderOrder=9;R3.hg.add(ring);
   const arr=new THREE.Mesh(new THREE.ConeGeometry(rad*0.55,rad*1.4,12),new THREE.MeshBasicMaterial({color:new THREE.Color(0xf2c14e).convertSRGBToLinear(),depthTest:false,transparent:true}));
-  arr.position.copy(h.p).addScaledVector(h.a,rad*2.3);arr.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),h.a);arr.renderOrder=10;hg.add(arr);
+  arr.position.copy(h.p).addScaledVector(h.a,rad*2.3);arr.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),h.a);arr.renderOrder=10;R3.hg.add(arr);
  }
 }
 
 /* ---------- pattern sheet (SVG, mm) ---------- */
+// Where a piece's labels go, as [x, y, width, height] in sheet mm: the middle of the piece, or,
+// when it carries a logo marker, the biggest clear band beside the marker.
+function labelSpot(o,L,ox,oy){
+ const x0=o.ox+o.x0,y0=o.oy+o.y0,x1=x0+o.w,y1=y0+o.h,mid=[x0+o.w/2,y0+o.h/2,o.w,o.h];
+ if(!L)return mid;
+ const lx0=L.x*10+ox-L.w*5-2,lx1=L.x*10+ox+L.w*5+2,ly0=-L.y*10+oy-L.h*5-2,ly1=-L.y*10+oy+L.h*5+2;
+ const bands=[[x0,y0,x1,ly0],[x0,ly1,x1,y1],[x0,y0,lx0,y1],[lx1,y0,x1,y1]].filter(([a,b,c,d])=>c>a&&d>b);
+ if(!bands.length)return mid;
+ const size=q=>(q[2]-q[0])*(q[3]-q[1]),[a,b,c,d]=bands.reduce((best,q)=>size(q)>size(best)?q:best);
+ return[(a+c)/2,(b+d)/2,c-a,d-b];
+}
 // raw=true returns the inner markup and its mm viewBox, for tiled printing.
 function sheetSVG(P,print,raw){
  const SH=60;
  // long straps are drawn shortened (cut them with a ruler); the DXF keeps full lengths
  P=P.map(p=>{const xs=p.poly.map(q=>q[0]),ys=p.poly.map(q=>q[1]),w=Math.max(...xs)-Math.min(...xs),h=Math.max(...ys)-Math.min(...ys);
-  if(!p.spine||w<=SH+10)return p;const x0=Math.min(...xs),y0=Math.min(...ys),cl=q=>q.map(([x,y])=>[Math.min(x,x0+SH+(x>x0+w-0.5?0.5:0)),y]);
-  return{...p,cut:cl(p.cut),poly:cl(p.poly),stitch:cl(p.stitch),holes:p.holes.filter(hh=>hh[0]<x0+SH-0.2),brk:[x0+SH/2,y0,h]}});
+  if(!p.spine||w<=SH+10)return p;
+  const x0=Math.min(...xs),y0=Math.min(...ys),a=x0+SH/2,cut=w-SH,b=a+cut,mv=x=>x<=a?x:x>=b?x-cut:a,cl=q=>q.map(([x,y])=>[mv(x),y]);
+  return{...p,cut:cl(p.cut),poly:cl(p.poly),stitch:p.stitch&&cl(p.stitch),holes:p.holes.filter(hh=>hh[0]<a-0.1||hh[0]>b+0.1).map(hh=>hh[0]>b?[hh[0]-cut,hh[1],hh[2],hh[3]]:hh),brk:[a,y0,h]}});
  const gap=12,pieces=P.map(p=>{const xs=p.cut.map(q=>q[0]*10),ys=p.cut.map(q=>-q[1]*10);return{p,x0:Math.min(...xs),y0:Math.min(...ys),w:Math.max(...xs)-Math.min(...xs),h:Math.max(...ys)-Math.min(...ys)}});
  const maxW=Math.max(print?560:700,...pieces.map(o=>o.w));
  const head=print?95:0;let x=0,y=head,rowH=0,W=print?60:0;
  for(const o of [...pieces].sort((a,b)=>b.h-a.h)){if(x>0&&x+o.w>maxW){x=0;y+=rowH+gap;rowH=0}o.ox=x-o.x0;o.oy=y-o.y0;x+=o.w+gap;rowH=Math.max(rowH,o.h);W=Math.max(W,x)}
  const H=y+rowH,fs=print?5:Math.max(8,maxW/60);
- const path=(pts,ox,oy)=>'M'+pts.map(q=>(q[0]*10+ox).toFixed(1)+' '+(-q[1]*10+oy).toFixed(1)).join('L')+'Z';
+ const path=(pts,ox,oy,closed=true)=>'M'+pts.map(q=>(q[0]*10+ox).toFixed(1)+' '+(-q[1]*10+oy).toFixed(1)).join('L')+(closed?'Z':'');
  let out='';
  if(print){
-  out+=`<text x="0" y="10" font-size="9" font-weight="700">Hook &amp; Chain bag pattern · ${esc(STYLE_NAMES[st.style])}, ${esc(fmt(st.W))} wide</text><text x="0" y="20" font-size="4.5">Print at 100% scale (no "fit to page"). Check the square below measures 50 mm. Solid line: cut. Teal dashed: stitch line. Ticks: holes at ${st.pitch} mm pitch. Cut the number of copies shown on each piece.</text><rect x="0" y="30" width="50" height="50" fill="none" stroke="#000" stroke-width="0.4"/><text x="25" y="57" font-size="5" text-anchor="middle">50 mm</text>`;
+  out+=`<text x="0" y="10" font-size="9" font-weight="700">Hook &amp; Chain bag pattern · ${esc(STYLE_NAMES[st.style])}, ${esc(fmt(st.W))} wide</text><text x="0" y="20" font-size="4.5">Print at 100% scale (no "fit to page"). Check the square below measures 50 mm. Solid line: cut. Teal dashed: stitch line. Ticks: holes, about ${st.pitch} mm apart, spaced evenly between corners. Cut the number of copies shown on each piece.</text><rect x="0" y="30" width="50" height="50" fill="none" stroke="#000" stroke-width="0.4"/><text x="25" y="57" font-size="5" text-anchor="middle">50 mm</text>`;
  }
  let qid=0;
  for(const o of pieces){
   const {p,ox,oy}=o;
   out+=`<path d="${path(p.cut,ox,oy)}" fill="${print?'none':p.lining?'#e8f0ee':'#f6efe4'}" stroke="${p.lining?'#3f6f68':'#261a12'}" stroke-width="${print?0.5:1.2}"${p.lining?' stroke-dasharray="6 2"':''}/>`;
   if(st.sa>0)out+=`<path d="${path(p.poly,ox,oy)}" fill="none" stroke="#261a12" stroke-width="0.4" stroke-dasharray="4 3"/>`;
-  if(p.quilt&&st.quilt>0){const id='q'+(print?'p':'s')+(qid++),q=st.quilt*10;let d='';
+  if(p.quilt&&st.quilt>0&&p.stitch){const id='q'+(print?'p':'s')+(qid++),q=st.quilt*10;let d='';
    const x0=o.ox+o.x0,y0=o.oy+o.y0,span=o.w+o.h;
    for(let t=-span;t<=span;t+=q){d+=`M${(x0+t).toFixed(1)} ${y0}l${o.h} ${o.h}M${(x0+o.w-t).toFixed(1)} ${y0}l${-o.h} ${o.h}`}
    out+=`<clipPath id="${id}"><path d="${path(p.stitch,ox,oy)}"/></clipPath><path d="${d}" clip-path="url(#${id})" stroke="#8a5a2b" stroke-width="${print?0.3:0.7}" stroke-dasharray="2 1.5" fill="none"/>`}
-  if(!p.nostitch)out+=`<path d="${path(p.stitch,ox,oy)}" fill="none" stroke="#1f9e8f" stroke-width="${print?0.3:0.8}" stroke-dasharray="3 2"/>`;
+  if(!p.nostitch&&p.stitch)out+=`<path d="${path(p.stitch,ox,oy,!p.stitchOpen)}" fill="none" stroke="#1f9e8f" stroke-width="${print?0.3:0.8}" stroke-dasharray="3 2"/>`;
   let hd='';const hl=print?0.9:1.3;
   for(const h of p.holes){const cx=h[0]*10+ox,cy=-h[1]*10+oy,a=Math.atan2(-h[3],h[2])+0.8;hd+=`M${(cx-Math.cos(a)*hl).toFixed(1)} ${(cy-Math.sin(a)*hl).toFixed(1)}L${(cx+Math.cos(a)*hl).toFixed(1)} ${(cy+Math.sin(a)*hl).toFixed(1)}`}
   if(hd)out+=`<path d="${hd}" stroke="#261a12" stroke-width="${print?0.3:0.6}"/>`;
   if(p.folds)for(const fy of p.folds){const xs=[-p.foldW,p.foldW];const yy=-fy*10+oy;out+=`<line x1="${(Math.min(...xs)*10+ox).toFixed(1)}" x2="${(Math.max(...xs)*10+ox).toFixed(1)}" y1="${yy}" y2="${yy}" stroke="#c0613f" stroke-width="${print?0.4:1}" stroke-dasharray="8 4"/>`}
-  if(p.logo){const L=p.logo,lx=L.x*10+ox,ly=-L.y*10+oy,lw=L.w*10,lh=L.h*10;out+=`<rect x="${(lx-lw/2).toFixed(1)}" y="${(ly-lh/2).toFixed(1)}" width="${lw.toFixed(1)}" height="${lh.toFixed(1)}" fill="none" stroke="#c0613f" stroke-width="${print?0.4:1}" stroke-dasharray="3 2"/><text x="${lx.toFixed(1)}" y="${(ly+Math.min(lh*0.2,4)).toFixed(1)}" font-size="${Math.min(lh*0.5,print?5:fs)}" text-anchor="middle" fill="#c0613f" font-weight="700"${L.flip?` transform="rotate(180 ${lx.toFixed(1)} ${ly.toFixed(1)})"`:''}>H&amp;C logo</text>`}
+  if(p.logo){
+   // the box is already turned with its piece; the label turns with it, reading the way the logo does
+   const L=p.logo,rot=L.rot||0,lx=L.x*10+ox,ly=-L.y*10+oy,lw=L.w*10,lh=L.h*10,across=rot%180?lw:lh;
+   out+=`<rect x="${(lx-lw/2).toFixed(1)}" y="${(ly-lh/2).toFixed(1)}" width="${lw.toFixed(1)}" height="${lh.toFixed(1)}" fill="none" stroke="#c0613f" stroke-width="${print?0.4:1}" stroke-dasharray="3 2"/><text x="${lx.toFixed(1)}" y="${(ly+Math.min(across*0.2,4)).toFixed(1)}" font-size="${Math.min(across*0.5,print?5:fs)}" text-anchor="middle" fill="#c0613f" font-weight="700"${rot?` transform="rotate(${rot} ${lx.toFixed(1)} ${ly.toFixed(1)})"`:''}>H&amp;C logo</text>`}
   if(p.brk){const bx=p.brk[0]*10+ox,by=-(p.brk[1])*10+oy,bh=p.brk[2]*10;out+=`<path d="M${bx-4} ${by+3}l4 ${-(bh+6)/2}l-4 ${-(bh+6)/2}h8l4 ${(bh+6)/2}l-4 ${(bh+6)/2}z" fill="#fff" stroke="#261a12" stroke-width="${print?0.3:0.6}"/>`}
-  const cx=o.ox+o.x0+o.w/2,cy=o.oy+o.y0+o.h/2,small=o.h<fs*4.5,fit=(t,ff)=>Math.min(ff,o.w/(t.length*0.56)),lab1=`${p.name} · cut ${p.count} · ${p.dims}${p.brk?' full length, shortened here':''}${p.spine?' · ↔ along the spine':''}`,f=small?fit(lab1,Math.min(fs,o.h*0.42)):fit('Cut '+p.count+' · '+p.dims,fs);
-  if(small)out+=`<text x="${cx}" y="${cy+f*0.35}" font-size="${f}" text-anchor="middle" font-weight="600">${esc(lab1)}</text>`;
-  else out+=`<text x="${cx}" y="${cy-f*0.6}" font-size="${f*1.25}" text-anchor="middle" font-weight="700">${esc(p.name)}</text><text x="${cx}" y="${cy+f*0.9}" font-size="${f}" text-anchor="middle">Cut ${p.count} · ${esc(p.dims)}</text>${p.note&&p.note.length*f*0.45<o.w?`<text x="${cx}" y="${cy+f*2.3}" font-size="${f*0.8}" text-anchor="middle" fill="#6f5d4f">${esc(p.note)}</text>`:''}`;
+  const [cx,cy,bw,bh]=labelSpot(o,p.logo,ox,oy),small=bh<fs*4.5,fit=(t,ff)=>Math.min(ff,bw/(t.length*0.56)),lab1=`${p.name} · cut ${p.count} · ${p.dims}${p.brk?' full length, shortened here':''}${p.spine?' · ↔ along the spine':''}`,f=small?fit(lab1,Math.min(fs,bh*0.42)):fit('Cut '+p.count+' · '+p.dims,fs);
+  // on a shortened strap the label crosses the break mark, so it gets a paper-coloured outline
+  const halo=p.brk?` paint-order="stroke" stroke="${print?'#fff':'#f6efe4'}" stroke-width="${(f*0.35).toFixed(2)}" stroke-linejoin="round"`:'';
+  if(small)out+=`<text x="${cx}" y="${cy+f*0.35}" font-size="${f}" text-anchor="middle" font-weight="600"${halo}>${esc(lab1)}</text>`;
+  else out+=`<text x="${cx}" y="${cy-f*0.6}" font-size="${f*1.25}" text-anchor="middle" font-weight="700">${esc(p.name)}</text><text x="${cx}" y="${cy+f*0.9}" font-size="${f}" text-anchor="middle">Cut ${p.count} · ${esc(p.dims)}</text>${p.note&&p.note.length*f*0.45<bw?`<text x="${cx}" y="${cy+f*2.3}" font-size="${f*0.8}" text-anchor="middle" fill="#6f5d4f">${esc(p.note)}</text>`:''}`;
  }
  const pad=print?10:6;
  if(raw)return{inner:out,x:-pad,y:-pad,w:W+2*pad,h:H+2*pad,boxes:[[0,0,60,head],...pieces.map(o=>[o.ox+o.x0,o.oy+o.y0,o.w,o.h])]};
  return`<svg xmlns="http://www.w3.org/2000/svg" ${print?`width="${W+2*pad}mm" height="${H+2*pad}mm"`:''} viewBox="${-pad} ${-pad} ${W+2*pad} ${H+2*pad}" font-family="Outfit, Arial, sans-serif" fill="#261a12">${out}</svg>`;
 }
 
-/* ---------- UI ---------- */
-function segs(){
- for(const id of['style','units'])for(const b of $(id).querySelectorAll('button'))b.setAttribute('aria-pressed',st[id]===b.dataset.v);
-}
+/* ---------- controls ---------- */
+// Each function brings its part of the form up to date. Buttons and options are built once,
+// or again only when the set of choices changes, so focus and open menus are never lost.
+const press=(box,sel,on)=>{for(const b of box.querySelectorAll(sel))b.setAttribute('aria-pressed',on(b))};
+function segs(){for(const id of['style','units'])press($(id),'button',b=>st[id]===b.dataset.v)}
 const SIZE2={25:[25,19,13],30:[30,22,16],35:[35,25,18],40:[40,30,21]};
-function sizes(){const on=st.style==='tophandle'||st.style==='twohandle';const list=st.style==='twohandle'?[25,30,35,40]:[25,28,32,35];$('sizes').hidden=!on;if(on)$('sizes').innerHTML=list.map(w=>`<button data-w="${w}" aria-pressed="${st.W===w}">${w} cm</button>`).join('')}
-function sliders(){sizes();
- $('sliders').innerHTML=SL.filter(s=>!s.show||s.show(st.style)).map((s,i)=>`<div class="row"><label class="k" for="sl${s.k}${i}">${s.l}</label><output id="o${s.k}${i}"></output><input type="range" id="sl${s.k}${i}" data-k="${s.k}" data-pct="${s.pct||''}" min="${s.min}" max="${s.max}" step="${s.st}" value="${st[s.k]}">${s.tip?`<span class="tip" style="grid-column:1/-1;margin-top:-2px">${s.tip}</span>`:''}</div>`).join('');
- outs();
+function sizes(){
+ const on=st.style==='tophandle'||st.style==='twohandle',list=st.style==='twohandle'?[25,30,35,40]:[25,28,32,35],el=$('sizes');el.hidden=!on;
+ if(!on)return;
+ const key=list.join();if(el.dataset.key!==key){el.dataset.key=key;el.innerHTML=list.map(w=>`<button data-w="${w}">${w} cm</button>`).join('')}
+ press(el,'button',b=>st.W===+b.dataset.w);
 }
-function outs(){for(const el of $('sliders').querySelectorAll('input')){const k=el.dataset.k;if(+el.value!==st[k])el.value=st[k];const o=el.previousElementSibling;o.textContent=el.dataset.pct?(st[k]>0?'+':'')+st[k]+'%':fmt(+st[k])}
- $('edgeO').textContent=mm(st.edge);$('saO').textContent=st.sa?mm(st.sa):'none'}
+function sliders(){
+ const el=$('sliders');
+ if(el.dataset.key!==st.style){
+  el.dataset.key=st.style;
+  el.innerHTML=SL.filter(s=>!s.show||s.show(st.style)).map(s=>`<div class="row"><label class="k" for="sl${s.k}">${s.l}</label><output id="o${s.k}"></output><input type="range" id="sl${s.k}" data-k="${s.k}" data-pct="${s.pct||''}" min="${s.min}" max="${s.max}" step="${s.st}" value="${st[s.k]}">${s.tip?`<span class="tip" style="grid-column:1/-1;margin-top:-2px">${s.tip}</span>`:''}</div>`).join('');
+ }
+ for(const inp of el.querySelectorAll('input')){const k=inp.dataset.k;if(+inp.value!==st[k])inp.value=st[k];inp.previousElementSibling.textContent=inp.dataset.pct?(st[k]>0?'+':'')+st[k]+'%':fmt(+st[k])}
+ $('edgeO').textContent=mm(st.edge);$('saO').textContent=st.sa?mm(st.sa):'none';
+}
 function ltypes(){
- $('ltypes').innerHTML=Object.entries(LT).map(([k,t])=>{let u='';try{u=leatherTex(k,st.lcol).c.toDataURL('image/jpeg',.7)}catch(e){}return`<button data-v="${k}" aria-pressed="${st.ltype===k}"><i style="background-image:url(${u})"></i>${esc(t.n)}</button>`}).join('');
+ const el=$('ltypes');
+ if(!el.children.length)el.innerHTML=Object.entries(LT).map(([k,t])=>`<button data-v="${k}"><i></i>${esc(t.n)}</button>`).join('');
+ // the swatches show each leather in the chosen colour
+ if(el.dataset.col!==st.lcol){el.dataset.col=st.lcol;for(const b of el.children){let u='';try{u=grainCanvas(b.dataset.v,st.lcol,192).toDataURL('image/jpeg',.8)}catch(e){}b.firstElementChild.style.backgroundImage=u?`url(${u})`:''}}
+ press(el,'button',b=>st.ltype===b.dataset.v);
  const t=LT[st.ltype];$('ltNote').textContent=`${t.look}. ${t.feel}`;
 }
-function colors(){ltypes();
- $('colors').innerHTML=LCOL.map(([n,c])=>`<button style="background:${c}" aria-label="${n}" title="${n}" data-c="${c}" aria-pressed="${c===st.lcol}"></button>`).join('');
+function swatches(){
+ if(!$('colors').children.length)$('colors').innerHTML=LCOL.map(([n,c])=>`<button style="background:${c}" aria-label="${n}" title="${n}" data-c="${c}"></button>`).join('');
+ if(!$('edges').children.length)$('edges').innerHTML=EDGE.map(([n,c])=>`<button style="background:${c||'conic-gradient(#b8763e 0 50%,#f6efe4 0)'}" aria-label="${n}" title="${n}" data-c="${c}"></button>`).join('');
+ press($('colors'),'button',b=>b.dataset.c===st.lcol);press($('edges'),'button',b=>b.dataset.c===st.edgeCol);
 }
 function fillSelects(){
  $('thick').innerHTML=THICK.map(([m,o])=>`<option value="${m}">${m.toFixed(1)} mm (${o} oz)</option>`).join('');
  $('pitch').innerHTML=PITCH.map(p=>`<option value="${p}">${p} mm${p===3.85?' (classic)':''}</option>`).join('');
+ $('logo').innerHTML=LOGOS.map(([v,t,f])=>`<button data-v="${v}" style="font-family:'${f}',serif">${v==='badge'?'<span style="font-size:13px;border:2px solid currentColor;border-radius:50%;padding:6px 4px;display:inline-block">H&amp;C</span>':v==='word'?'<span style="font-size:12px;letter-spacing:.08em">HOOK &amp; CHAIN</span>':t}<small>${v==='none'?'No logo':LNAME[v]}</small></button>`).join('');
 }
 function syncForm(){
  $('thick').value=st.thick;$('pitch').value=st.pitch;$('edge').value=st.edge;$('sa').value=st.sa;
- for(const b of $('seamType').querySelectorAll('button'))b.setAttribute('aria-pressed',st.seamType===b.dataset.v);
+ press($('seamType'),'button',b=>st.seamType===b.dataset.v);
  $('seamTip').textContent=SEAM_TIPS[st.seamType];$('lining').value=st.lining;$('pocket').value=st.pocket;
- $('logo').innerHTML=LOGOS.map(([v,t,f])=>`<button data-v="${v}" aria-pressed="${st.logo===v}" style="font-family:'${f}',serif">${v==='badge'?'<span style="font-size:13px;border:2px solid currentColor;border-radius:50%;padding:6px 4px;display:inline-block">H&amp;C</span>':v==='word'?'<span style="font-size:12px;letter-spacing:.08em">HOOK &amp; CHAIN</span>':t}<small>${v==='none'?'No logo':LNAME[v]}</small></button>`).join('');
+ press($('ends'),'button',b=>st.ends===b.dataset.v);
+ $('punchW').hidden=st.ends!=='rounded';$('punch').value=st.punch;$('punchO').textContent=mm(st.punch);
+ $('endsW').hidden=st.style==='pouch'&&st.pocket!=='slip';
+ press($('logo'),'button',b=>st.logo===b.dataset.v);
  $('logoOpts').hidden=st.logo==='none';
- $('logoPos').innerHTML=[['auto','Best spot'],['front','Front centre'],...(hasFlap()?[['flap','On the flap']]:[]),['corner','Lower corner'],['back','Back']].filter(o=>st.style!=='bucket'||o[0]==='auto'||o[0]==='front').map(([v,n])=>`<option value="${v}">${n}</option>`).join('');$('logoPos').value=st.logoPos;if($('logoPos').value!==st.logoPos)$('logoPos').value='auto';
+ const opts=[['auto','Best spot'],['front','Front centre'],...(hasFlap()?[['flap','On the flap']]:[]),['corner','Lower corner'],['back','Back']].filter(o=>st.style!=='bucket'||o[0]==='auto'||o[0]==='front'),lp=$('logoPos'),key=opts.map(o=>o[0]).join();
+ if(lp.dataset.key!==key){lp.dataset.key=key;lp.innerHTML=opts.map(([v,n])=>`<option value="${v}">${n}</option>`).join('')}
+ lp.value=opts.some(o=>o[0]===st.logoPos)?st.logoPos:'auto';
  $('finish').value=st.finish;$('hwFinish').value=st.hwFinish;$('charm').value=st.charm;$('engrave').checked=st.engrave;$('logoSize').value=st.logoSize;$('logoSizeO').textContent=fmt(st.logoSize);
  $('quilt').value=st.quilt;$('chain').value=st.chain;$('clasp').value=st.clasp;
- $('chainW').hidden=!['tote','box','crossbody','bucket'].includes(st.style);$('claspW').hidden=!hasFlap();
- $('edges').innerHTML=EDGE.map(([n,c])=>`<button style="background:${c||'conic-gradient(#b8763e 0 50%,#f6efe4 0)'}" aria-label="${n}" title="${n}" data-c="${c}" aria-pressed="${c===st.edgeCol}"></button>`).join('');
+ $('chainW').hidden=!chainStyles.includes(st.style);$('claspW').hidden=!hasFlap();
 }
+
+/* ---------- the pattern ---------- */
 let last=null;
+const gapText=([a,b])=>Math.abs(b-a)<0.05?`${a.toFixed(2)} mm apart`:`${a.toFixed(2)}–${b.toFixed(2)} mm apart`;
 function renderPattern(){
- const body=$('patBody'),figs=$('figs'),g=geo();
+ const body=$('patBody'),figs=$('figs');
+ const r=buildPattern(st),g=r.g;last=r;
  $('dims').textContent=g.s==='bucket'?`Ø ${fmt(g.W)} base · ${fmt(g.H)} tall`:`${fmt(g.W)} wide · ${fmt(g.H)} tall${g.s!=='pouch'?' · '+fmt(g.D)+' deep':''}`;
- const r=leather();last=r;
- const lt=LT[st.ltype]||LT.pebbled,sqft=r.cm2/929.03*lt.waste,pieces=r.P.filter(p=>!p.lining).reduce((a,p)=>a+p.count,0),linPieces=r.P.filter(p=>p.lining).reduce((a,p)=>a+p.count,0);
+ const lt=LT[st.ltype],sqft=r.cm2/929.03*lt.waste,pieces=r.P.filter(p=>!p.lining).reduce((a,p)=>a+p.count,0),linPieces=r.P.filter(p=>p.lining).reduce((a,p)=>a+p.count,0);
  $('patH').textContent=`Cut ${pieces} pieces from about ${sqft.toFixed(1)} sq ft of leather${linPieces?`, plus ${linPieces} in lining`:''}`;
- $('patLead').textContent=`${r.P.length} pattern pieces drawn to scale, with the stitch line ${mm(st.edge)} in and a hole every ${st.pitch} mm. Cut from ${lt.n.toLowerCase()}; the area includes ${Math.round((lt.waste-1)*100)}% extra for waste${lt.waste>1.35?' and pattern matching':''}. Lay straps along the spine, where hide stretches least.`;
+ $('patLead').textContent=`${r.P.length} pattern pieces drawn to scale, with ${st.sa>0?`a ${mm(st.sa)} seam allowance outside the stitch line`:`the stitch line ${mm(st.edge)} in`} and holes about every ${st.pitch} mm, spaced so both sides of every seam line up. Cut from ${lt.n.toLowerCase()}; the area includes ${Math.round((lt.waste-1)*100)}% extra for waste${lt.waste>1.35?' and pattern matching':''}. Lay straps along the spine, where hide stretches least.`;
  figs.innerHTML=[[sqft.toFixed(1)+' sq ft',lt.n.toLowerCase()+', '+st.thick+' mm'],[r.holes.toLocaleString(),'stitching holes to punch'],[fmtL(r.thread),'waxed thread, saddle stitch'],[pieces,'pieces to cut']].map(([b,s])=>`<div><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join('');
- const checkRows=r.checks.map(c=>`<li class="${c.ok?'':'off'}"><span>${esc(c.name)}<br><span class="tip">${esc(c.a.label)}: ${fmt(c.a.len)}, ${c.a.holes} holes · ${esc(c.b.label)}: ${fmt(c.b.len)}, ${c.b.holes} holes</span>${c.ok?'':`<br><span class="tip">${esc(c.advice)}</span>`}</span><b>${c.ok?'Lines up':(c.diff>0?'+':'')+c.diff+' holes'}</b></li>`).join('');
  const fitRows=r.fits.map(c=>`<li class="${c.ok?'':'off'}"><span>${esc(c.name)}<br><span class="tip">${esc(c.detail)}</span></span><b>${c.ok?'Fits':'Check'}</b></li>`).join('');
+ const seamRows=r.seams.map(s=>s.joined
+  ?`<li><span>${esc(s.n)}<br><span class="tip">${fmt(s.l)} of stitch line, holes ${gapText(s.gaps)}</span></span><b>${s.h} holes each side</b></li>`
+  :`<li><span>${esc(s.n)}<br><span class="tip">${fmt(s.l)} of stitch line</span></span><b>${s.h} holes</b></li>`).join('');
  body.innerHTML=`<div class="cols"><div id="sheet">${sheetSVG(r.P,false)}</div><div>
- <h3 style="margin-top:0">Seam check</h3><ul class="seams">${checkRows}</ul>
- ${fitRows?`<h3>Hardware and fit check</h3><ul class="seams">${fitRows}</ul>`:''}
- <h3>Seams and hole counts</h3><ul class="seams">${r.seams.map(s=>`<li><span>${esc(s.n)}<br><span class="tip">${fmt(s.l)} along the stitch line</span></span><b>${s.h} holes</b></li>`).join('')}</ul><p class="tip">Punch the curved panel first, walking the iron round the corners, then copy that exact count onto the straight gusset or wall so the holes line up. Glue edges together with contact cement before stitching.</p>
+ ${fitRows?`<h3 style="margin-top:0">Hardware and fit check</h3><ul class="seams">${fitRows}</ul>`:''}
+ <h3${fitRows?'':' style="margin-top:0"'}>Seams and hole counts</h3><ul class="seams">${seamRows}</ul><p class="tip">Both sides of each seam are punched from the same stitch line, so their holes match one for one, with a hole on every corner. Prick through the printed marks, or walk the iron from corner to corner: each run is spaced evenly, within a fraction of a millimetre of the iron. Glue the edges together with contact cement before stitching.</p>
  <h3>Working with ${esc(lt.n.toLowerCase())}</h3><ul class="seams">${lt.tips.map(t=>`<li><span>${esc(t)}</span></li>`).join('')}</ul>
  ${r.hw.length?`<h3>Hardware and supplies</h3><ul class="seams">${r.hw.map(([n,v])=>`<li><span>${esc(n)}<br><span class="tip">${esc(v)}</span></span></li>`).join('')}</ul>`:''}
  <h3>Cut list</h3><ul class="seams">${r.P.map(p=>`<li><span>${esc(p.name)}<br><span class="tip">${esc(p.dims)}${p.note?' · '+esc(p.note):''}</span></span><b>× ${p.count}</b></li>`).join('')}</ul></div></div>`;
 }
 const fileBase=()=>`hook-and-chain-${st.style}-${Math.round(st.W)}cm`;
-function downloadSVG(){downloadBlob(fileBase()+'-pattern.svg',sheetSVG(last.P,true),'image/svg+xml');toast('Pattern saved. Print it at 100% scale.')}
-function downloadDXF(){downloadBlob(fileBase()+'-pattern.dxf',buildDXF(last.P),'application/dxf');toast('DXF saved, in millimetres, one outline per piece to cut.')}
+// the pattern is drawn on the first frame; until then there is nothing to save
+const ready=()=>{if(!last)toast('The pattern is still being drawn. Try again in a moment.');return !!last};
+function downloadSVG(){if(!ready())return;downloadBlob(fileBase()+'-pattern.svg',sheetSVG(last.P,true),'image/svg+xml');toast('Pattern saved. Print it at 100% scale.')}
+function downloadDXF(){if(!ready())return;downloadBlob(fileBase()+'-pattern.dxf',buildDXF(last.P),'application/dxf');toast('DXF saved, in millimetres, one outline per piece to cut.')}
 function printPattern(){
+ if(!ready())return;
  const res=printTiles(sheetSVG(last.P,true,true),$('paper').value);
  toast(`Printing ${res.count} ${res.paper} page${res.count>1?'s':''} (${res.rows} × ${res.cols}). Trim and tape along the orange dashed lines.`);
 }
 async function copySVG(){
+ if(!ready())return;
  try{await navigator.clipboard.writeText(sheetSVG(last.P,true));toast('Copied')}catch(e){toast('Copy was blocked by the browser')}
 }
 
@@ -669,41 +476,51 @@ function saveDesign(){
  const data=JSON.stringify({app:'hook-and-chain-bag-planner',version:1,savedAt:new Date().toISOString(),design:st},null,2);
  downloadBlob(fileBase()+'.json',data,'application/json');toast('Design saved. Open it again with “Open design”.');
 }
+// swap in a whole new design as one undo step
+function replaceDesign(next){
+ clearTimeout(update.t);commit();
+ st=sanitize(next);commit();
+ if(R3)R3.refit=true;update();
+}
 function openDesign(file){
  const reader=new FileReader();
  reader.onload=()=>{
   try{
    const parsed=JSON.parse(reader.result),design=parsed&&parsed.design;
    if(!design||!STYLES[design.style])throw new Error('not a bag planner design');
-   st={...DEFAULTS,...design};tidy();if(R3)R3.refit=true;update(true);toast('Opened '+file.name);
+   replaceDesign(design);toast('Opened '+file.name+'. Press Undo to go back to your last design.',4000);
   }catch(e){toast('That file is not a bag planner design.')}
  };
  reader.onerror=()=>toast('Could not read that file.');
  reader.readAsText(file);
 }
 
+/* ---------- saving, undo and redraw ---------- */
 function save(){try{localStorage.setItem(STORE_KEY,JSON.stringify(st))}catch(e){}}
 let raf=0;
 let dragging=null;
 const hist=[],redo=[];let lastSnap=JSON.stringify(st);
 function commit(){const now=JSON.stringify(st);if(now===lastSnap)return;hist.push(lastSnap);if(hist.length>80)hist.shift();redo.length=0;lastSnap=now;undoBtns()}
-function undoBtns(){$('undo').disabled=!hist.length;$('redo').disabled=!redo.length}
-function restore(snap){const prevStyle=st.style;st=JSON.parse(snap);lastSnap=snap;if(R3&&st.style!==prevStyle)R3.refit=true;update(true);undoBtns()}
-function update(full){
- update.full=update.full||full;cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{segs();if(update.full){update.full=false;sliders();colors()}outs();syncForm();build3D();if(!dragging)renderPattern();save()});
- if(!dragging)clearTimeout(update.t),update.t=setTimeout(commit,400);
+function undoBtns(){$('undo').disabled=!hist.length&&JSON.stringify(st)===lastSnap;$('redo').disabled=!redo.length}
+function restore(snap){const prevStyle=st.style;st=JSON.parse(snap);lastSnap=snap;if(R3&&st.style!==prevStyle)R3.refit=true;update();undoBtns()}
+function undo(){clearTimeout(update.t);commit();if(!hist.length)return;redo.push(lastSnap);restore(hist.pop())}
+function redoStep(){clearTimeout(update.t);commit();if(!redo.length)return;hist.push(lastSnap);restore(redo.pop())}
+function update(){
+ cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{segs();sizes();sliders();ltypes();swatches();syncForm();build3D();if(!dragging)renderPattern();save();undoBtns()});
+ if(!dragging){clearTimeout(update.t);update.t=setTimeout(commit,400)}
 }
 
-/* events */
-$('style').onclick=e=>{const b=e.target.closest('button');if(!b)return;st.style=b.dataset.v;if(R3)R3.refit=true;Object.assign(st,STYLES[st.style]);update(true)};
-$('sizes').onclick=e=>{const b=e.target.closest('button');if(!b)return;const w=+b.dataset.w;if(st.style==='twohandle'){const [W,H,D]=SIZE2[w];Object.assign(st,{W,H,D,T:14,R:1.5,F:Math.round(H*0.42*2)/2,L:w+8,S:1.5});update(true);return}Object.assign(st,{W:w,H:Math.round(w*0.79*2)/2,D:Math.round(w*0.36*2)/2,T:18,R:1.5,F:Math.round(w*0.34*2)/2,L:Math.round((w*0.8+10)*2)/2,S:1.5});update(true)};
-$('units').onclick=e=>{const b=e.target.closest('button');if(!b)return;st.units=b.dataset.v;update(true)};
+/* ---------- events ---------- */
+const pick=(e,fn)=>{const b=e.target.closest('button');if(b)fn(b)};
+$('style').onclick=e=>pick(e,b=>{st.style=b.dataset.v;if(R3)R3.refit=true;Object.assign(st,STYLES[st.style]);update()});
+$('sizes').onclick=e=>pick(e,b=>{const w=+b.dataset.w;if(st.style==='twohandle'){const [W,H,D]=SIZE2[w];Object.assign(st,{W,H,D,T:14,R:1.5,F:Math.round(H*0.42*2)/2,L:w+8,S:1.5})}else Object.assign(st,{W:w,H:Math.round(w*0.79*2)/2,D:Math.round(w*0.36*2)/2,T:18,R:1.5,F:Math.round(w*0.34*2)/2,L:Math.round((w*0.8+10)*2)/2,S:1.5});update()});
+$('units').onclick=e=>pick(e,b=>{st.units=b.dataset.v;update()});
 $('sliders').addEventListener('input',e=>{const k=e.target.dataset.k;if(!k)return;st[k]=+e.target.value;update()});
-$('colors').onclick=e=>{const b=e.target.closest('button');if(!b)return;st.lcol=b.dataset.c;update(true)};
+$('colors').onclick=e=>pick(e,b=>{st.lcol=b.dataset.c;update()});
 $('quilt').onchange=e=>{st.quilt=+e.target.value;update()};
 $('chain').onchange=e=>{st.chain=e.target.value;update()};
-$('ltypes').onclick=e=>{const b=e.target.closest('button');if(!b)return;st.ltype=b.dataset.v;st.thick=LT[st.ltype].thick;if(st.ltype==='suede'&&!st.sa)st.sa=7;if(st.ltype!=='suede'&&st.sa===7)st.sa=0;update(true)};
-$('logo').onclick=e=>{const b=e.target.closest('button');if(!b)return;st.logo=b.dataset.v;update()};
+$('ltypes').onclick=e=>pick(e,b=>{st.ltype=b.dataset.v;st.thick=LT[st.ltype].thick;if(st.ltype==='suede'&&!st.sa)st.sa=7;if(st.ltype!=='suede'&&st.sa===7)st.sa=0;update()});
+$('logo').onclick=e=>pick(e,b=>{st.logo=b.dataset.v;update()});
 $('finish').onchange=e=>{st.finish=e.target.value;update()};
 $('logoPos').onchange=e=>{st.logoPos=e.target.value;update()};
 $('logoSize').oninput=e=>{st.logoSize=+e.target.value;update()};
@@ -711,33 +528,47 @@ $('hwFinish').onchange=e=>{st.hwFinish=e.target.value;update()};
 $('charm').onchange=e=>{st.charm=e.target.value;update()};
 $('engrave').onchange=e=>{st.engrave=e.target.checked;update()};
 $('clasp').onchange=e=>{st.clasp=e.target.value;update()};
-$('edges').onclick=e=>{const b=e.target.closest('button');if(!b)return;st.edgeCol=b.dataset.c;update()};
+$('edges').onclick=e=>pick(e,b=>{st.edgeCol=b.dataset.c;update()});
 $('thick').onchange=e=>{st.thick=+e.target.value;update()};
 $('pitch').onchange=e=>{st.pitch=+e.target.value;update()};
 $('edge').oninput=e=>{st.edge=+e.target.value;update()};
 $('sa').oninput=e=>{st.sa=+e.target.value;update()};
-$('seamType').onclick=e=>{const b=e.target.closest('button');if(!b)return;st.seamType=b.dataset.v;if(st.seamType==='turned')st.sa=Math.max(st.sa,6);else st.sa=0;update()};
+$('seamType').onclick=e=>pick(e,b=>{st.seamType=b.dataset.v;if(st.seamType==='turned')st.sa=Math.max(st.sa,6);else st.sa=0;update()});
 $('lining').onchange=e=>{st.lining=e.target.value;update()};
 $('pocket').onchange=e=>{st.pocket=e.target.value;update()};
+$('ends').onclick=e=>pick(e,b=>{st.ends=b.dataset.v;update()});
+$('punch').oninput=e=>{st.punch=+e.target.value;update()};
 $('dlSvg').onclick=downloadSVG;$('dlDxf').onclick=downloadDXF;$('printTiles').onclick=printPattern;$('cp').onclick=copySVG;
 $('saveDesign').onclick=saveDesign;
 $('openDesign').onclick=()=>$('designFile').click();
 $('designFile').onchange=e=>{const f=e.target.files[0];if(f)openDesign(f);e.target.value=''};
-$('newDesign').onclick=()=>{if(!confirm('Start a new bag? Your current design stays in undo until you reload.'))return;st={...DEFAULTS};if(R3)R3.refit=true;update(true)};
+// no "are you sure?" box: a new bag is one undo step away from the old one
+$('newDesign').onclick=()=>{
+ if(Object.keys(DEFAULTS).every(k=>st[k]===DEFAULTS[k])){toast('This is already a new bag.');return}
+ replaceDesign(DEFAULTS);toast('Started a new bag. Press Undo to get your last design back.',4000);
+};
 try{const paper=localStorage.getItem(STORE_KEY+'-paper');if(paper)$('paper').value=paper}catch(e){}
 $('paper').onchange=e=>{try{localStorage.setItem(STORE_KEY+'-paper',e.target.value)}catch(_){}};
 
-document.fonts?.ready?.then(()=>Promise.all(['italic 700 40px "Playfair Display"','40px "Great Vibes"','40px "Bebas Neue"','700 40px Cinzel'].map(f=>document.fonts.load(f).catch(()=>{})))).then(()=>update());
-fillSelects();init3D();if(R3)R3.showH=true;update(true);
-$('undo').onclick=()=>{if(!hist.length)return;redo.push(JSON.stringify(st));restore(hist.pop())};
-$('redo').onclick=()=>{if(!redo.length)return;hist.push(JSON.stringify(st));restore(redo.pop())};
-addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!/INPUT|SELECT/.test(document.activeElement.tagName)){e.preventDefault();(e.shiftKey?$('redo'):$('undo')).click()}});
+// redraw the logos once the web fonts have arrived
+document.fonts?.ready?.then(()=>Promise.all(['italic 700 40px "Playfair Display"','40px "Great Vibes"','40px "Bebas Neue"','700 40px Cinzel'].map(f=>document.fonts.load(f).catch(()=>{})))).then(()=>{for(const k in logoCache)delete logoCache[k];update()});
+fillSelects();init3D();if(R3)R3.showH=true;update();
+$('undo').onclick=undo;
+$('redo').onclick=redoStep;
+// Ctrl/Cmd+Z undoes and Ctrl/Cmd+Shift+Z (or Ctrl+Y) redoes, except while typing in a text field
+const typing=el=>!!el&&(el.isContentEditable||el.tagName==='TEXTAREA'||(el.tagName==='INPUT'&&!/^(range|checkbox|radio|button|submit|reset|color|file)$/i.test(el.type)));
+addEventListener('keydown',e=>{
+ if(!(e.ctrlKey||e.metaKey)||e.altKey||typing(document.activeElement))return;
+ const k=e.key.toLowerCase();
+ if(k==='z'){e.preventDefault();e.shiftKey?redoStep():undo()}
+ else if(k==='y'&&e.ctrlKey&&!e.metaKey){e.preventDefault();redoStep()}
+});
 for(const b of document.querySelectorAll('#vbar [data-cam]'))b.onclick=()=>camTo(b.dataset.cam);
 $('vHandles').onclick=()=>{if(!R3)return;R3.showH=!R3.showH;$('vHandles').setAttribute('aria-pressed',R3.showH);build3D()};
 if(R3){
  const view=$('view'),ray=new THREE.Raycaster(),ndc=new THREE.Vector2(),tip=$('tip');
- const pick=e=>{const r=R3.renderer.domElement.getBoundingClientRect();ndc.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(ndc,R3.cam);return r};
- const hit=e=>{pick(e);const hs=R3.hg.children.filter(o=>o.userData.k);return ray.intersectObjects(hs)[0]?.object};
+ const aim=e=>{const r=R3.renderer.domElement.getBoundingClientRect();ndc.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(ndc,R3.cam);return r};
+ const hit=e=>{aim(e);const hs=R3.hg.children.filter(o=>o.userData.k);return ray.intersectObjects(hs)[0]?.object};
  const showTip=(e,k)=>{const r=view.getBoundingClientRect();tip.style.display='block';tip.style.left=(e.clientX-r.left+16)+'px';tip.style.top=(e.clientY-r.top-38)+'px';tip.textContent=NAMES[k]+' '+(k==='T'?(st.T>0?'+':'')+st.T+'%':fmt(st[k]))};
  view.addEventListener('pointerdown',e=>{
   if(e.target.closest('#vbar'))return;
@@ -750,7 +581,7 @@ if(R3){
  },true);
  view.addEventListener('pointermove',e=>{
   if(!dragging){if(e.pointerType==='mouse'){const o=hit(e);view.style.cursor=o?'grab':'';if(o)showTip(e,o.userData.k);else tip.style.display='none'}return}
-  pick(e);const q=new THREE.Vector3();if(!ray.ray.intersectPlane(dragging.plane,q))return;
+  aim(e);const q=new THREE.Vector3();if(!ray.ray.intersectPlane(dragging.plane,q))return;
   const {h,p0}=dragging,proj=p0.clone().addScaledVector(h.a,q.clone().sub(p0).dot(h.a));
   const rg=rangeOf(h.k);let v=h.rel?dragging.v0+(proj.y-p0.y)*2.2:h.f(proj,p0);
   v=Math.round(Math.min(rg.max,Math.max(rg.min,v))/rg.st)*rg.st;v=+v.toFixed(2);
@@ -761,4 +592,4 @@ if(R3){
  view.addEventListener('pointerleave',()=>{if(!dragging)tip.style.display='none'});
 }
 
-if('serviceWorker' in navigator&&import.meta.env.PROD){addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}))}
+if('serviceWorker' in navigator&&import.meta.env.PROD){addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}))}

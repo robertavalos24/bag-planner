@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hook &amp; Chain Bag Planner</title>
-<meta name="description" content="Shape a saddle-stitched leather bag in 3D, then get a 1:1 cutting pattern with stitch holes, seam checks, a cut list and hardware.">
+<meta name="description" content="Shape a saddle-stitched leather bag in 3D, then get a 1:1 cutting pattern with stitch holes that line up across every seam, a cut list and hardware.">
 <meta name="theme-color" content="#2b1d14">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
@@ -17,7 +17,7 @@
 <header><div class="in">
 <div class="htext">
 <h1>Bag planner</h1>
-<p>Shape a saddle-stitched leather bag in 3D, then get the 1:1 cutting pattern with stitch holes, seam checks, a cut list and hardware.</p>
+<p>Shape a saddle-stitched leather bag in 3D, then get the 1:1 cutting pattern with stitch holes that line up across every seam, a cut list and hardware.</p>
 </div>
 <div class="files">
 <button id="newDesign" class="ghost">New</button>
@@ -65,6 +65,11 @@
 <div class="grid2">
 <div><label class="k" for="lining">Lining</label><select id="lining"><option value="none">None (unlined)</option><option value="pigskin">Pigskin, 0.6 mm</option><option value="canvas">Cotton canvas</option><option value="microsuede">Microsuede</option></select></div>
 <div><label class="k" for="pocket">Inside pocket</label><select id="pocket"><option value="none">None</option><option value="slip">Slip pocket</option><option value="zip">Zip pocket</option></select></div>
+</div>
+<div id="endsW">
+<label class="k">Strap, handle and pocket corners</label>
+<div class="seg" id="ends"><button data-v="square">Square</button><button data-v="rounded">Rounded</button><button data-v="round">Fully round</button></div>
+<div class="row" id="punchW"><label class="k" for="punch">Corner punch radius</label><output id="punchO"></output><input type="range" id="punch" min="2" max="15" step="1"></div>
 </div>
 
 <div id="dopts">

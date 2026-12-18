@@ -1,59 +1,8 @@
 // Construction checks. All lengths are in centimetres.
 //
-// seamChecks compares the two stitch lines that meet in each seam. The curved
-// panel's stitch line runs inside the edge, so around a rounded corner it is
-// shorter than the gusset or wall it joins. If both sides are punched at the
-// same pitch the hole counts drift apart, and the seam will not close cleanly.
-//
 // fitChecks catches hardware and details that do not fit the panel they sit on.
-
-const openHoles = (len, pitch) => Math.max(2, Math.round(len / pitch) + 1);
-const loopHoles = (len, pitch) => Math.max(3, Math.round(len / pitch));
-
-function compare(name, a, b, pitch, closed) {
-  const count = closed ? loopHoles : openHoles;
-  a.holes = count(a.len, pitch);
-  b.holes = count(b.len, pitch);
-  const diff = b.holes - a.holes;
-  const spacing = b.len / (closed ? a.holes : a.holes - 1);
-  return {
-    name,
-    a,
-    b,
-    diff,
-    ok: diff === 0,
-    spacingMm: +(spacing * 10).toFixed(2),
-    advice: diff === 0 ? '' :
-      `Punch the ${a.label.toLowerCase()} first (${a.holes} holes), then space the ${b.label.toLowerCase()} holes ${(spacing * 10).toFixed(2)} mm apart, or ease ${Math.abs(diff)} hole${Math.abs(diff) > 1 ? 's' : ''} out of the straight runs.`,
-  };
-}
-
-// g: the design geometry from geo(); edge: stitch line from edge;
-// frontStitch: length of the front panel's inset U-shaped stitch line, top to top.
-export function seamChecks(g, { edge, pitch, frontStitch }) {
-  const e = edge;
-  const checks = [];
-  if (g.s === 'bucket') {
-    const R1 = g.W / 2, R2 = g.Wt / 2;
-    const wallRadius = R1 + (R2 - R1) * e / g.H; // wall radius at the stitch height
-    checks.push(compare('Base ↔ side wall',
-      { label: 'Base', len: 2 * Math.PI * (R1 - e) },
-      { label: 'Wall', len: 2 * Math.PI * wallRadius }, pitch, true));
-  } else if (g.s === 'pouch') {
-    const run = frontStitch - 2 * e;
-    checks.push(compare('Front ↔ back', { label: 'Front', len: run }, { label: 'Back', len: run }, pitch, false));
-  } else if (g.s === 'box') {
-    checks.push(compare('Front and back ↔ sides + base',
-      { label: 'Front', len: frontStitch - 2 * e },
-      { label: 'Sides and base', len: 2 * (g.sideLen - 2 * e) + (g.W - 2 * e) }, pitch, false));
-  } else {
-    // the gusset's stitch line follows the outside of the profile
-    checks.push(compare('Front and back ↔ gusset',
-      { label: 'Front', len: frontStitch - 2 * e },
-      { label: 'Gusset', len: g.U - 2 * e }, pitch, false));
-  }
-  return checks;
-}
+// (Seams need no check of their own: the pattern engine punches both sides of
+// every seam from the same stitch line, so their holes always match.)
 
 const D_RINGS = [10, 13, 16, 19, 20, 25, 32, 38, 40, 50]; // common inside widths, mm
 export const dRingFor = (strapCm) => D_RINGS.find((d) => d >= strapCm * 10) ?? Math.ceil(strapCm * 10);

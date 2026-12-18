@@ -15,7 +15,8 @@ export function downloadBlob(filename, data, type) {
 /* ---------- DXF (AutoCAD R12 ASCII, millimetres) ---------- */
 
 // Pieces come in centimetres with y up, the same as DXF, so only scale.
-// Layers: CUT (cut outline), STITCH (stitch line), HOLES (punch marks as
+// Layers: CUT (cut outline), STITCH (stitch line, open where a piece is
+// stitched on only some sides), HOLES (punch marks as
 // 1 mm circles), FOLD (fold lines), LINING (lining and pocket outlines),
 // LABEL (piece names).
 export function buildDXF(pieces, { holeDiameter = 1, gap = 12 } = {}) {
@@ -48,7 +49,7 @@ export function buildDXF(pieces, { holeDiameter = 1, gap = 12 } = {}) {
     for (let copy = 0; copy < p.count; copy++) {
       const dx = copy * (box.w + gap);
       polyline(p.lining ? 'LINING' : 'CUT', p.cut, ox + dx, oy);
-      if (!p.nostitch) polyline('STITCH', p.stitch, ox + dx, oy);
+      if (!p.nostitch && p.stitch) polyline('STITCH', p.stitch, ox + dx, oy, !p.stitchOpen);
       for (const h of p.holes) {
         g(0, 'CIRCLE'); g(8, 'HOLES');
         g(10, (h[0] * 10 + ox + dx).toFixed(3)); g(20, (h[1] * 10 + oy).toFixed(3)); g(40, holeDiameter / 2);

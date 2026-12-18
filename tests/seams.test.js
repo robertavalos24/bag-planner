@@ -1,34 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { seamChecks, fitChecks, dRingFor } from '../src/seams.js';
-
-const gusseted = { s: 'tote', W: 36, H: 32, Wt: 36, D: 12, R: 3, F: 0, U: 0, sideLen: 32 };
-
-test('a rounded front stitch line is shorter than the gusset, so the check flags it', () => {
-  const e = 0.4, pitch = 0.385;
-  // gusset follows the outside: 2 straight sides + base, with corner arcs
-  const U = 2 * (32 - 3) + (36 - 6) + Math.PI * 3;
-  // front stitch is inset by e, so its corner arcs have radius R - e
-  const front = 2 * (32 - 3) + (36 - 6) + Math.PI * (3 - e);
-  const [c] = seamChecks({ ...gusseted, U }, { edge: e, pitch, frontStitch: front });
-  assert.equal(c.ok, false);
-  assert.ok(c.diff >= 3, `expected about pi*e/pitch extra holes, got ${c.diff}`);
-  // suggested spacing spreads the gusset over the front's hole count exactly
-  // spacing is rounded to 0.01 mm, so allow that rounding over every gap
-  assert.ok(Math.abs(c.spacingMm / 10 * (c.a.holes - 1) - c.b.len) < 0.001 * (c.a.holes - 1));
-});
-
-test('square corners with matching lengths line up', () => {
-  const [c] = seamChecks({ ...gusseted, s: 'pouch' }, { edge: 0.4, pitch: 0.385, frontStitch: 80 });
-  assert.equal(c.ok, true);
-  assert.equal(c.diff, 0);
-});
-
-test('bucket base and wall are compared as closed loops', () => {
-  const [c] = seamChecks({ s: 'bucket', W: 22, Wt: 22, H: 28 }, { edge: 0.4, pitch: 0.385, frontStitch: 0 });
-  assert.equal(c.a.holes, Math.round(2 * Math.PI * 10.6 / 0.385));
-  assert.equal(c.b.holes, Math.round(2 * Math.PI * 11 / 0.385));
-});
+import { fitChecks, dRingFor } from '../src/seams.js';
 
 test('fit checks catch a short flap for a twist-lock and a narrow strap', () => {
   const fits = fitChecks({ s: 'crossbody', Wt: 24, H: 17, F: 5 }, { edge: 0.4, clasp: 'turnlock', hasFlap: true, logo: null, strapW: 2, hasStrap: true });
