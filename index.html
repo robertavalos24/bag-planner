@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hook &amp; Chain Bag Planner</title>
+<meta name="description" content="Shape a saddle-stitched leather bag in 3D, then get a 1:1 cutting pattern with stitch holes, seam checks, a cut list and hardware.">
+<meta name="theme-color" content="#2b1d14">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=Playfair+Display:ital,wght@1,700&family=Great+Vibes&family=Bebas+Neue&family=Cinzel:wght@700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+<header><div class="in">
+<div class="htext">
+<h1>Bag planner</h1>
+<p>Shape a saddle-stitched leather bag in 3D, then get the 1:1 cutting pattern with stitch holes, seam checks, a cut list and hardware.</p>
+</div>
+<div class="files">
+<button id="newDesign" class="ghost">New</button>
+<button id="openDesign" class="ghost">Open design</button>
+<button id="saveDesign">Save design</button>
+<input type="file" id="designFile" accept=".json,application/json" hidden>
+</div>
+</div></header>
+
+<main>
+<div id="view"><div id="vbar"><button id="vHandles" aria-pressed="true">Shape handles</button><button data-cam="front">Front</button><button data-cam="side">Side</button><button data-cam="three">3/4</button><button data-cam="top">Top</button><span class="sp"></span><button id="undo" disabled>Undo</button><button id="redo" disabled>Redo</button></div><div id="tip"></div><div id="dims"></div><div id="hint">Drag a yellow dot to reshape · drag anywhere else to turn · scroll or pinch to zoom</div><div id="err">The 3D view could not start in this browser. The pattern below still works.</div></div>
+<aside id="ctl">
+<label class="k">Bag style</label>
+<div class="seg styles" id="style">
+<button data-v="tophandle">Top-handle flap</button><button data-v="twohandle">Two-handle flap</button><button data-v="crossbody">Crossbody</button><button data-v="tote">Tote</button><button data-v="box">Box bag</button><button data-v="bucket">Bucket</button><button data-v="pouch">Pouch</button>
+</div>
+<label class="k">Units</label>
+<div class="seg" id="units"><button data-v="cm">cm</button><button data-v="in">inches</button></div>
+
+<h3>Size and shape</h3>
+<div class="seg" id="sizes" hidden></div>
+<div id="sliders"></div>
+
+<div id="ltW"><h3>Leather</h3>
+<div class="lts" id="ltypes"></div>
+<p class="tip" id="ltNote"></p></div>
+<h3>Colour</h3>
+<div class="sw" id="colors"></div>
+
+<div id="lopts">
+<h3>Leather and stitching</h3>
+<div class="grid2">
+<div><label class="k" for="thick">Thickness</label><select id="thick"></select></div>
+<div><label class="k" for="pitch">Pricking iron</label><select id="pitch"></select></div>
+</div>
+<div class="row"><label class="k" for="edge">Stitch line from edge</label><output id="edgeO"></output><input type="range" id="edge" min="2.5" max="7" step="0.5"></div>
+<div class="row"><label class="k" for="sa">Seam allowance (0 for edge-stitched)</label><output id="saO"></output><input type="range" id="sa" min="0" max="15" step="1"></div>
+<p class="tip">Most hand-stitched bags are cut to finished size with flush edges, so seam allowance stays at 0. Use an allowance for turned or machine-sewn construction.</p>
+</div>
+
+<h3>Construction</h3>
+<label class="k">Seam style</label>
+<div class="seg" id="seamType"><button data-v="edge">Edge-stitched</button><button data-v="welted">Welted</button><button data-v="turned">Turned</button></div>
+<p class="tip" id="seamTip" style="margin:-8px 0 12px"></p>
+<div class="grid2">
+<div><label class="k" for="lining">Lining</label><select id="lining"><option value="none">None (unlined)</option><option value="pigskin">Pigskin, 0.6 mm</option><option value="canvas">Cotton canvas</option><option value="microsuede">Microsuede</option></select></div>
+<div><label class="k" for="pocket">Inside pocket</label><select id="pocket"><option value="none">None</option><option value="slip">Slip pocket</option><option value="zip">Zip pocket</option></select></div>
+</div>
+
+<div id="dopts">
+<h3>Details</h3>
+<div class="grid2">
+<div id="quiltW"><label class="k" for="quilt">Quilting</label><select id="quilt"><option value="0">None</option><option value="3">3 cm diamonds</option><option value="4">4 cm diamonds</option><option value="5">5 cm diamonds</option><option value="6.5">6.5 cm diamonds</option><option value="8">8 cm diamonds</option></select></div>
+<div id="chainW" hidden><label class="k" for="chain">Strap</label><select id="chain"><option value="leather">Leather</option><option value="chain">Metal chain</option><option value="woven">Chain with leather woven through</option></select></div>
+<div id="claspW"><label class="k" for="clasp">Closure</label><select id="clasp"><option value="none">None</option><option value="turnlock">Twist-lock</option><option value="snap">Magnetic snap</option></select></div>
+</div>
+<div id="edgeW"><label class="k">Edge paint</label><div class="sw" id="edges"></div></div>
+<h3>Hook &amp; Chain logo</h3>
+<div class="seg logos" id="logo"></div>
+<div id="logoOpts" class="grid2">
+<div id="finishW"><label class="k" for="finish">Finish</label><select id="finish"><option value="deboss">Blind deboss</option><option value="foil">Gold foil</option><option value="plate">Metal plate</option></select></div>
+<div><label class="k" for="logoPos">Position</label><select id="logoPos"></select></div>
+<div class="row" style="grid-column:1/-1"><label class="k" for="logoSize">Logo size</label><output id="logoSizeO"></output><input type="range" id="logoSize" min="1.5" max="12" step="0.5"></div>
+</div>
+</div>
+<h3>Branded hardware</h3>
+<div class="grid2">
+<div><label class="k" for="hwFinish">Metal finish</label><select id="hwFinish"><option value="gold">Gold</option><option value="silver">Palladium (silver)</option><option value="gunmetal">Gunmetal</option><option value="rose">Rose gold</option></select></div>
+<div><label class="k" for="charm">Charm</label><select id="charm"><option value="none">None</option><option value="disc">Engraved logo disc</option><option value="tag">Stamped leather hang tag</option></select></div>
+</div>
+<label class="k check"><input type="checkbox" id="engrave"> Engrave the logo on the clasp and add stamped rivets</label>
+</aside>
+</main>
+
+<section class="pat"><div class="in">
+<h2 id="patH"></h2>
+<p class="lead" id="patLead"></p>
+<div class="figs" id="figs"></div>
+<div class="acts" id="acts">
+<button id="dlSvg">Download 1:1 pattern (SVG)</button>
+<button id="dlDxf">Download for laser / Cricut (DXF)</button>
+<span class="printgrp"><button id="printTiles">Print on home printer</button><select id="paper" aria-label="Paper size"><option value="letter">US Letter</option><option value="a4">A4</option></select></span>
+<button class="ghost" id="cp">Copy SVG</button>
+</div>
+<div id="patBody"></div>
+<p class="note">Swatch first: thread and leather vary, so punch a test piece and print the 50 mm check square before cutting good hide.</p>
+</div></section>
+<div id="toast" role="status"></div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
