@@ -1,6 +1,19 @@
 # Hook & Chain Bag Planner
 
-A standalone web app for designing saddle-stitched leather bags in 3D and turning them into a 1:1 cutting pattern.
+A standalone app for designing saddle-stitched leather bags in 3D and turning them into a 1:1 cutting pattern.
+
+**Open it:** https://robertavalos24.github.io/bag-planner/
+
+## Install it as an app
+
+It installs from the browser, gets its own icon and window, and works without a connection once it has been opened.
+
+- **Computer, in Chrome or Edge:** press **Install app** at the top of the page, or the install icon at the right of the address bar.
+- **Mac, in Safari:** File, then **Add to Dock**.
+- **Android, in Chrome:** press **Install app**, or open the ⋮ menu and choose **Install app** (or **Add to Home screen**).
+- **iPhone or iPad, in Safari:** tap the Share button, then **Add to Home Screen**.
+
+Updates arrive by themselves: the next time the app is opened with a connection, it loads the newest version.
 
 ## What it does
 
@@ -18,18 +31,24 @@ A standalone web app for designing saddle-stitched leather bags in 3D and turnin
   - cut list, leather and lining area, thread length, and a hardware list
 - **Design files:** save a design to a `.json` file and open it later. The current design is also kept in the browser between visits. Opened files are checked: sizes are kept within the sliders' range and unknown settings fall back to the defaults.
 - **Undo:** Undo and Redo, or Ctrl+Z / Cmd+Z and Ctrl+Shift+Z / Cmd+Shift+Z (Ctrl+Y also redoes). Opening a design or starting a new one can be undone too.
-- **Install and offline:** it can be installed as an app and opens without a connection once it has been loaded.
+- **Install and offline:** it installs as an app on a computer, phone or tablet, with an Install app button where the browser allows it. After the first visit it opens without a connection, fonts included.
 
 ## Run it
 
 ```bash
 npm install
 npm run dev      # http://localhost:5173
-npm test         # unit tests for the pattern engine, geometry, design files and exports
+npm test         # unit tests for the pattern engine, geometry, design files, exports and the app manifest
 npm run build    # static site in dist/
 ```
 
 `dist/` is a plain static site with relative paths, so it works from any folder, for example GitHub Pages at `/bag-planner/`. It can also be hosted on Vercel, Netlify or Cloudflare Pages.
+
+## Deploy
+
+Every push to `main` runs the tests, builds the site and publishes it to GitHub Pages (`.github/workflows/pages.yml`). It can also be run by hand from the Actions tab (Deploy to GitHub Pages, then Run workflow).
+
+One-time setup: in the repository's **Settings → Pages → Build and deployment**, set **Source** to **GitHub Actions**.
 
 ## Code
 
@@ -41,7 +60,10 @@ npm run build    # static site in dist/
 | `src/pattern.js` | The pattern engine: pieces, holes, seams, thread and hardware. No browser code, so it is tested on its own |
 | `src/seams.js` | Hardware and fit checks |
 | `src/exports.js` | Downloads, DXF and tiled printing |
-| `src/main.js` | The page, the 3D model and the pattern sheet |
+| `src/main.js` | The page, the 3D model, the pattern sheet and the Install app button |
+| `public/sw.js` | Offline support. The build (`vite.config.js`) gives it the list of files to keep and a cache name for each version |
+| `public/manifest.webmanifest` | App name, icons and install screenshots |
+| `.github/workflows/pages.yml` | Tests, builds and publishes to GitHub Pages |
 
 ## Notes
 

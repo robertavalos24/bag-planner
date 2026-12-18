@@ -1,0 +1,78 @@
+// The installable app: the manifest, its icons and screenshots, the page's links to them, and the offline worker.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, existsSync } from 'node:fs';
+
+const pub = (f) => new URL('../public/' + f, import.meta.url);
+const manifest = JSON.parse(readFileSync(pub('manifest.webmanifest'), 'utf8'));
+const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+
+// pixel size of a PNG or JPEG file
+function imageSize(file) {
+  const b = readFileSync(file);
+  if (b.readUInt32BE(0) === 0x89504e47) return { type: 'image/png', w: b.readUInt32BE(16), h: b.readUInt32BE(20) };
+  if (b[0] === 0xff && b[1] === 0xd8) {
+    for (let i = 2; i < b.length; ) {
+      const marker = b[i + 1], len = b.readUInt16BE(i + 2);
+      // start-of-frame markers hold the size; C4, C8 and CC are other tables
+      if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return { type: 'image/jpeg', w: b.readUInt16BE(i + 7), h: b.readUInt16BE(i + 5) };
+      i += 2 + len;
+    }
+  }
+  return { type: 'unknown' };
+}
+
+test('manifest opens the app in its own window from whatever folder it is served from', () => {
+  assert.equal(manifest.start_url, './');
+  assert.equal(manifest.scope, './');
+  assert.equal(manifest.display, 'standalone');
+  assert.ok(manifest.name && manifest.description);
+  assert.ok(manifest.short_name.length <= 12, 'short name fits under a home screen icon');
+});
+
+test('every icon and screenshot exists, with the size and type the manifest gives', () => {
+  for (const img of [...manifest.icons, ...manifest.screenshots]) {
+    assert.ok(existsSync(pub(img.src)), img.src + ' is missing');
+    if (img.type === 'image/svg+xml') {
+      assert.match(readFileSync(pub(img.src), 'utf8'), /^<svg[^>]+viewBox="0 0 512 512"/);
+      continue;
+    }
+    const { type, w, h } = imageSize(pub(img.src));
+    assert.equal(type, img.type, img.src);
+    assert.equal(`${w}x${h}`, img.sizes, img.src);
+  }
+});
+
+test('icons cover Chrome, Edge and Android home screens', () => {
+  const has = (size, purpose) => manifest.icons.some((i) => i.sizes === size && i.type === 'image/png' && i.purpose === purpose);
+  for (const size of ['192x192', '512x512']) {
+    assert.ok(has(size, 'any'), size + ' icon');
+    assert.ok(has(size, 'maskable'), size + ' maskable icon for Android');
+  }
+});
+
+test('screenshots for the install dialog on a computer and on a phone', () => {
+  for (const form of ['wide', 'narrow']) {
+    const s = manifest.screenshots.find((x) => x.form_factor === form);
+    assert.ok(s && s.label, form + ' screenshot with a label');
+    const [w, h] = s.sizes.split('x').map(Number);
+    assert.ok(Math.min(w, h) >= 320 && Math.max(w, h) <= 3840 && Math.max(w, h) / Math.min(w, h) <= 2.3, s.src + ' fits the size rules');
+    assert.ok(form === 'wide' ? w > h : h > w, s.src + ' orientation');
+  }
+});
+
+test('the page links the manifest and an iPhone home screen icon', () => {
+  assert.match(html, /<link rel="manifest" href="\/manifest\.webmanifest">/);
+  const apple = html.match(/<link rel="apple-touch-icon" href="\/([^"]+)">/);
+  assert.ok(apple, 'apple-touch-icon link');
+  const { type, w, h } = imageSize(pub(apple[1]));
+  assert.deepEqual([type, w, h], ['image/png', 180, 180]);
+  assert.match(html, /<meta name="apple-mobile-web-app-title" content="[^"]{1,12}">/);
+  assert.match(html, /<button id="install" class="ghost" hidden>/);
+});
+
+test('the offline worker has the lines the build fills in', () => {
+  const sw = readFileSync(pub('sw.js'), 'utf8');
+  assert.equal(sw.split("const CACHE = 'bag-planner-dev';").length, 2);
+  assert.equal(sw.split('const FILES = [];').length, 2);
+});

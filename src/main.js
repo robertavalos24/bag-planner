@@ -592,4 +592,27 @@ if(R3){
  view.addEventListener('pointerleave',()=>{if(!dragging)tip.style.display='none'});
 }
 
-if('serviceWorker' in navigator&&import.meta.env.PROD){addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}))}
+/* ---------- install as an app ---------- */
+// Chrome, Edge and Android hand over their install prompt; Safari installs from its own menu, so the button explains where.
+const ua=navigator.userAgent,installBtn=$('install');
+const iOS=/iPhone|iPad|iPod/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1); // iPads report a Mac
+const macSafari=!iOS&&/Macintosh/.test(ua)&&/Version\/(1[7-9]|[2-9]\d)\./.test(ua)&&!/Chrome|Chromium|Edg|OPR|Firefox/.test(ua);
+const installed=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+const howTo=iOS?'To install: tap the Share button, then “Add to Home Screen”.':macSafari?'To install: open the File menu, then choose “Add to Dock”.':'';
+let installPrompt=null;
+if(howTo&&!installed())installBtn.hidden=false;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;installBtn.hidden=false});
+addEventListener('appinstalled',()=>{installPrompt=null;installBtn.hidden=true;toast('Installed. Bag Planner now opens from your apps, even without a connection.',5000)});
+installBtn.onclick=()=>{
+ if(installPrompt){const p=installPrompt;installPrompt=null;installBtn.hidden=true;try{p.prompt().catch(()=>{})}catch(e){}return}
+ toast(howTo||'Use your browser’s menu to install this page as an app.',7000);
+};
+
+if('serviceWorker' in navigator&&import.meta.env.PROD){addEventListener('load',()=>{
+ navigator.serviceWorker.register('./sw.js').catch(()=>{});
+ // the font list was loaded before the offline worker took over: hand it over, so the logos look the same offline
+ navigator.serviceWorker.ready.then(reg=>{
+  const lists=[...document.querySelectorAll('link[rel=stylesheet]')].map(l=>l.href).filter(u=>u.startsWith('https://fonts.googleapis.com/'));
+  if(lists.length)reg.active?.postMessage({keep:lists});
+ }).catch(()=>{});
+})}

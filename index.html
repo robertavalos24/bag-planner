@@ -8,7 +8,8 @@
 <meta name="theme-color" content="#2b1d14">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Bag Planner">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=Playfair+Display:ital,wght@1,700&family=Great+Vibes&family=Bebas+Neue&family=Cinzel:wght@700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/src/style.css">
@@ -20,6 +21,7 @@
 <p>Shape a saddle-stitched leather bag in 3D, then get the 1:1 cutting pattern with stitch holes that line up across every seam, a cut list and hardware.</p>
 </div>
 <div class="files">
+<button id="install" class="ghost" hidden>Install app</button>
 <button id="newDesign" class="ghost">New</button>
 <button id="openDesign" class="ghost">Open design</button>
 <button id="saveDesign">Save design</button>
@@ -28,7 +30,7 @@
 </div></header>
 
 <main>
-<div id="view"><div id="vbar"><button id="vHandles" aria-pressed="true">Shape handles</button><button data-cam="front">Front</button><button data-cam="side">Side</button><button data-cam="three">3/4</button><button data-cam="top">Top</button><span class="sp"></span><button id="undo" disabled>Undo</button><button id="redo" disabled>Redo</button></div><div id="tip"></div><div id="dims"></div><div id="hint">Drag a yellow dot to reshape · drag anywhere else to turn · scroll or pinch to zoom</div><div id="err">The 3D view could not start in this browser. The pattern below still works.</div></div>
+<div id="view"><div id="vbar"><button id="vHandles" aria-pressed="true">Shape handles</button><button data-cam="front">Front</button><button data-cam="side">Side</button><button data-cam="three">3/4</button><button data-cam="top">Top</button><span class="sp"></span><button id="undo" disabled>Undo</button><button id="redo" disabled>Redo</button></div><div id="tip"></div><div id="vfoot"><div id="dims"></div><div id="hint">Drag a yellow dot to reshape · drag anywhere else to turn · scroll or pinch to zoom</div></div><div id="err">The 3D view could not start in this browser. The pattern below still works.</div></div>
 <aside id="ctl">
 <label class="k">Bag style</label>
 <div class="seg styles" id="style">
