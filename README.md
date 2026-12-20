@@ -2,7 +2,7 @@
 
 A standalone app for designing saddle-stitched leather bags in 3D and turning them into a 1:1 cutting pattern.
 
-**Open it:** https://robertavalos24.github.io/bag-planner/
+**Open it:** https://robertavalos24.github.io/bag-planner/ (the front page; the planner itself is at `planner.html`)
 
 ## Install it as an app
 
@@ -20,7 +20,8 @@ Updates arrive by themselves: the next time the app is opened with a connection,
 - **Seven bag styles:** top-handle flap, two-handle flap, crossbody, tote, box bag, bucket and pouch. Shape them with sliders or by dragging the yellow handles on the 3D model.
 - **Rounded corners:** bottom corners, flap corners (up to a curved, envelope-style flap), and square, punched or fully round ends on straps, handles and pockets. The 3D flap and the flap on the pattern are the same shape.
 - **Leather:** eight leather types, each with its own grain, shine and working tips. Also covers thickness, pricking-iron pitch, stitch line distance and seam allowance.
-- **Leathers up close:** **See all eight leathers up close** (under the leather picker) shows a lit 3D sample of each leather, about 8 × 6 cm, with the same grain and shine as the bag, and its cut edge enlarged underneath. Move across a sample to move the light. Each card gives the finish, whether it needs stiffener, how to finish the edges, the usual thickness and how much extra to buy. Pick a colour to see all eight in it, and choose a card to use that leather on your bag. The leather picker's swatches are lit samples too.
+- **Mixed leathers:** give the body, gusset (or sides and base), back and flap, and straps or handles their own leather and colour, or start from a ready-made mix such as Classic two-tone or Croc flap. Choose a part under **Apply to**, then a leather and colour. The 3D bag shows each part in its leather, the pattern labels every piece with its leather (on screen, in print and in the DXF), and the summary lists how much of each leather to buy, each with its own allowance for waste. On flap bags the back and flap are one pattern piece, so they share a leather.
+- **Leathers up close:** **See all eight leathers up close** (under the leather picker) shows a lit 3D sample of each leather, about 8 × 6 cm, with the same grain and shine as the bag, and its cut edge enlarged underneath. Move across a sample to move the light. Each card gives the finish, whether it needs stiffener, how to finish the edges, the usual thickness and how much extra to buy. Pick a colour to see all eight in it, and choose a card to use that leather on your bag, or on the part you are changing. The leather picker's swatches are lit samples too.
 - **Construction:** edge-stitched, welted or turned seams; an optional lining (pigskin, canvas or microsuede); slip or zip pockets; and fold allowance on flap folds.
 - **Holes that line up:** both sides of every seam are punched from the same stitch line. A gusset, box side or bucket wall is cut to the length of the panel's stitch line and carries the same holes, one for one, with a hole on every corner. Each run between corners is spaced evenly, within a fraction of a millimetre of the iron. The seam list gives the hole count and spacing for each seam.
 - **Pattern flattening:** a tapered or flared bucket wall is unrolled from its cone into a flat arc. Its back seam is stitched edge to edge, like the base.
@@ -32,14 +33,15 @@ Updates arrive by themselves: the next time the app is opened with a connection,
   - cut list, leather and lining area, thread length, and a hardware list
 - **Design files:** save a design to a `.json` file and open it later. The current design is also kept in the browser between visits. Opened files are checked: sizes are kept within the sliders' range and unknown settings fall back to the defaults.
 - **Undo:** Undo and Redo, or Ctrl+Z / Cmd+Z and Ctrl+Shift+Z / Cmd+Shift+Z (Ctrl+Y also redoes). Opening a design or starting a new one can be undone too.
-- **Install and offline:** it installs as an app on a computer, phone or tablet, with an Install app button where the browser allows it. After the first visit it opens without a connection, fonts included.
+- **Front page:** the site opens on a page that shows the seven styles, the mixed-leather ideas, the eight leathers and the pattern, with links that open the planner on any style or mix (`planner.html#style=tote`, `planner.html#mix=1`). Its pictures are rendered by the planner itself.
+- **Install and offline:** it installs as an app on a computer, phone or tablet, with an Install app button where the browser allows it. After the first visit both the front page and the planner open without a connection, fonts included. The installed app opens straight into the planner.
 
 ## Run it
 
 ```bash
 npm install
 npm run dev      # http://localhost:5173
-npm test         # unit tests for the pattern engine, geometry, design files, exports, the leather samples and the app manifest
+npm test         # unit tests for the pattern engine, geometry, design files, exports, mixed leathers, the leather samples, the front page and the app manifest
 npm run build    # static site in dist/
 ```
 
@@ -61,7 +63,9 @@ One-time setup: in the repository's **Settings → Pages → Build and deploymen
 | `src/pattern.js` | The pattern engine: pieces, holes, seams, thread and hardware. No browser code, so it is tested on its own |
 | `src/seams.js` | Hardware and fit checks |
 | `src/exports.js` | Downloads, DXF and tiled printing |
-| `src/main.js` | The page, the 3D model, the pattern sheet and the Install app button |
+| `index.html`, `src/home.css`, `src/home.js` | The front page. Its pictures are in `src/home/` |
+| `planner.html`, `src/main.js` | The planner: the page, the 3D model, the pattern sheet and the controls |
+| `src/app-shell.js` | The Install app button and offline worker registration, shared by both pages |
 | `src/grain.js` | Leather grain, drawn from fixed seeds: the bump maps and colour textures for the bag and the samples |
 | `src/leather-view.js` | Leathers up close: the lit samples, the cut edges and the picker swatches |
 | `public/sw.js` | Offline support. The build (`vite.config.js`) gives it the list of files to keep and a cache name for each version |

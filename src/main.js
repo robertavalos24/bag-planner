@@ -2,11 +2,12 @@ import * as THREE_CORE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { downloadBlob, buildDXF, printTiles } from './exports.js';
-import { STYLES, STYLE_NAMES, SL, LT, LCOL, EDGE, THICK, PITCH, SEAM_TIPS, LNAME, DEFAULTS, hasFlap as flapStyle, chainStyles, sliderFor } from './data.js';
+import { STYLES, STYLE_NAMES, SL, LT, LCOL, EDGE, THICK, PITCH, SEAM_TIPS, LNAME, DEFAULTS, hasFlap as flapStyle, chainStyles, sliderFor, PARTS, partName, partsFor, leatherOf, isMixed, MIXES } from './data.js';
 import { roundPoly, offsetPoly, subPath } from './geometry.js';
 import { sanitize } from './design.js';
 import { rnd, heightOf, grainCanvas } from './grain.js';
 import { leatherThumbs, initLeathers, syncLeathers } from './leather-view.js';
+import { setupInstall, keepOffline } from './app-shell.js';
 import { geo, buildPattern, flapOutline, flapStitch, frontStitch, logoPlace, hasChain as chainOn, formats } from './pattern.js';
 
 const THREE = { ...THREE_CORE, OrbitControls, RoomEnvironment };
@@ -81,11 +82,12 @@ function quiltTex(col){
 }
 function shade(hex,amt){const n=parseInt(hex.slice(1),16);let r=n>>16,g=n>>8&255,b=n&255;const f=v=>Math.max(0,Math.min(255,Math.round(amt<0?v*(1+amt):v+(255-v)*amt)));return`rgb(${f(r)},${f(g)},${f(b)})`}
 // every material gets its own copies of the shared textures, so disposing a model never frees the cache
-function mat(rx,ry,quilted){
- if(quilted&&st.quilt>0){const t=quiltTex(st.lcol).clone();t.needsUpdate=true;t.repeat.set(1/st.quilt,1/st.quilt);return new THREE.MeshStandardMaterial({map:t,bumpMap:t,bumpScale:0.35,roughness:0.45,side:THREE.DoubleSide})}
- const lt=LT[st.ltype],T=leatherTex(st.ltype,st.lcol),map=T.map.clone(),bump=T.bump.clone();map.needsUpdate=bump.needsUpdate=true;
+function mat(rx,ry,quilted,part='body'){
+ const L=leatherOf(st,part);
+ if(quilted&&st.quilt>0){const t=quiltTex(L.c).clone();t.needsUpdate=true;t.repeat.set(1/st.quilt,1/st.quilt);return new THREE.MeshStandardMaterial({map:t,bumpMap:t,bumpScale:0.35,roughness:0.45,side:THREE.DoubleSide})}
+ const lt=LT[L.t],T=leatherTex(L.t,L.c),map=T.map.clone(),bump=T.bump.clone();map.needsUpdate=bump.needsUpdate=true;
  for(const t of[map,bump])t.repeat.set(rx*0.1,ry*0.1);
- return new THREE.MeshPhysicalMaterial({map,bumpMap:bump,bumpScale:lt.bump,roughness:lt.rough,clearcoat:lt.clear,clearcoatRoughness:.25,metalness:0,side:THREE.DoubleSide,envMapIntensity:st.ltype==='suede'?.3:1});
+ return new THREE.MeshPhysicalMaterial({map,bumpMap:bump,bumpScale:lt.bump,roughness:lt.rough,clearcoat:lt.clear,clearcoatRoughness:.25,metalness:0,side:THREE.DoubleSide,envMapIntensity:L.t==='suede'?.3:1});
 }
 const LOGOS=[['none','None','Outfit'],['serif','H&amp;C','Playfair Display'],['script','H&amp;C','Great Vibes'],['block','H&amp;C','Bebas Neue'],['mono','HC','Cinzel'],['badge','◯','Cinzel'],['word','HOOK &amp; CHAIN','Cinzel']];
 // logo artwork, drawn once per style (and again once the web fonts have loaded)
@@ -147,7 +149,7 @@ function build3D(){
  const {group}=R3;
  disposeTree(group);
  const g=geo(st),add=(geom,m)=>{const me=new THREE.Mesh(geom,m);me.castShadow=me.receiveShadow=true;group.add(me);return me};
- const thick=st.thick/10,unit=mat(1,1),e=st.edge/10;
+ const thick=st.thick/10,unit=mat(1,1,0,'sides'),e=st.edge/10;
  const stitchLines=[];
  if(g.s==='bucket'){
   const N=120,R1=g.W/2,R2=g.Wt/2,pos=[],uv=[],idx=[];
@@ -164,7 +166,7 @@ function build3D(){
   stitchLines.push({pts:[new THREE.Vector3(0,e,-(rb+0.04)),new THREE.Vector3(0,g.H-e,-(rt+0.04))],closed:false,n:'radial'});
  }else{
   const D=g.D,shp=new THREE.Shape(g.prof.map(p=>new THREE.Vector2(p[0],p[1])));
-  for(const z of[D/2,-D/2]){const fg=new THREE.ShapeGeometry(shp,16);fg.translate(0,0,z);add(fg,mat(1,1,1))}
+  for(const z of[D/2,-D/2]){const fg=new THREE.ShapeGeometry(shp,16);fg.translate(0,0,z);add(fg,mat(1,1,1,z<0&&hasFlap()?'flap':'body'))}
   if(g.s!=='pouch'){
    const U=g.prof,pos=[],uv=[],idx=[];let acc=0;
    U.forEach((p,i)=>{if(i)acc+=Math.hypot(p[0]-U[i-1][0],p[1]-U[i-1][1]);pos.push(p[0],p[1],-D/2,p[0],p[1],D/2);uv.push(acc,0,acc,D)});
@@ -183,10 +185,10 @@ function build3D(){
   for(const z of[D/2+0.03,-D/2-0.03])stitchLines.push({pts:fs.map(p=>new THREE.Vector3(p[0],p[1],z)),closed:true,n:new THREE.Vector3(0,0,Math.sign(z))});
   if(g.s!=='pouch'){const out=offsetPoly(g.prof,0.03,false);for(const z of[D/2-e,-D/2+e])stitchLines.push({pts:out.map(p=>new THREE.Vector3(p[0],p[1],z)),n:'path'})}
   if(hasFlap()){
-   const tp=new THREE.PlaneGeometry(g.Wt,D);tp.rotateX(-Math.PI/2);tp.translate(0,g.H+thick*1.2,0);add(tp,mat(g.Wt,D));
+   const tp=new THREE.PlaneGeometry(g.Wt,D);tp.rotateX(-Math.PI/2);tp.translate(0,g.H+thick*1.2,0);add(tp,mat(g.Wt,D,0,'flap'));
    // the flap is the same outline as the flap end of the back + flap pattern piece
-   const fsh=new THREE.Shape(flapOutline(g).map(p=>new THREE.Vector2(p[0],p[1])));const fg=new THREE.ShapeGeometry(fsh,16);fg.translate(0,g.H,D/2+thick*1.5);add(fg,mat(1,1,1));
-   const hinge=new THREE.Mesh(new THREE.CylinderGeometry(thick*1.6,thick*1.6,g.Wt,16,1,false),mat(1,1));hinge.rotation.z=Math.PI/2;hinge.position.set(0,g.H+thick*.4,D/2+thick*.4);group.add(hinge);
+   const fsh=new THREE.Shape(flapOutline(g).map(p=>new THREE.Vector2(p[0],p[1])));const fg=new THREE.ShapeGeometry(fsh,16);fg.translate(0,g.H,D/2+thick*1.5);add(fg,mat(1,1,1,'flap'));
+   const hinge=new THREE.Mesh(new THREE.CylinderGeometry(thick*1.6,thick*1.6,g.Wt,16,1,false),mat(1,1,0,'flap'));hinge.rotation.z=Math.PI/2;hinge.position.set(0,g.H+thick*.4,D/2+thick*.4);group.add(hinge);
    // flap stitching: down one side, round the corners and back up the other side
    const fl=flapStitch(g,e),edge=subPath(fl,fl[1],fl[0]);
    stitchLines.push({pts:edge.map(p=>new THREE.Vector3(p[0],g.H+p[1],D/2+thick*1.5+0.03)),n:new THREE.Vector3(0,0,1)});
@@ -196,7 +198,7 @@ function build3D(){
  const sw=g.S,tr=Math.max(0.25,sw*0.22);
  const fitCurve=(mk,len)=>{let lo=0.5,hi=300;for(let i=0;i<28;i++){const m=(lo+hi)/2;mk(m).getLength()<len?lo=m:hi=m}return mk((lo+hi)/2)};
  let strapTop=null;
- const strapM=len=>{const m=mat(1,1);const rx=len*0.1,ry=0.2;m.map.repeat.set(rx,ry);if(m.bumpMap)m.bumpMap.repeat.set(rx,ry);return m};
+ const strapM=len=>{const m=mat(1,1,0,'strap');const rx=len*0.1,ry=0.2;m.map.repeat.set(rx,ry);if(m.bumpMap)m.bumpMap.repeat.set(rx,ry);return m};
  const strapAdd=(c,len,rad,seg)=>{if(hasChain()){chainAlong(c,group);if(st.chain==='woven')add(new THREE.TubeGeometry(c,seg,0.28,8,false),strapM(len))}else add(new THREE.TubeGeometry(c,seg,rad,10,false),strapM(len))};
  if(g.s==='tote'||g.s==='box'){
   const a=g.Wt*0.22;
@@ -210,19 +212,19 @@ function build3D(){
   for(const z of[g.D/2-1.2,-g.D/2+1.2]){
    const c=fitCurve(h=>new THREE.CatmullRomCurve3([[-a,y0-1],[-a,y0],[-a*0.95,y0+h*0.6],[-a*0.5,y0+h*0.95],[0,y0+h],[a*0.5,y0+h*0.95],[a*0.95,y0+h*0.6],[a,y0],[a,y0-1]].map(p=>new THREE.Vector3(p[0],p[1],z))),g.L);
    add(new THREE.TubeGeometry(c,120,tr2,12,false),strapM(g.L));if(z>0)strapTop=c.getPoint(0.5);
-   for(const x of[-a,a]){const tab=new THREE.Mesh(new THREE.BoxGeometry(tr2*3,0.4,1.6),mat(1,1));tab.position.set(x,y0-0.5,z);tab.castShadow=true;group.add(tab)}
+   for(const x of[-a,a]){const tab=new THREE.Mesh(new THREE.BoxGeometry(tr2*3,0.4,1.6),mat(1,1,0,'strap'));tab.position.set(x,y0-0.5,z);tab.castShadow=true;group.add(tab)}
   }
  }else if(g.s==='tophandle'){
   const a=g.Wt*0.2,y0=g.H+thick*2.5,tr2=Math.max(0.45,sw*0.45);
   const c=fitCurve(h=>new THREE.CatmullRomCurve3([[-a,y0-1],[-a,y0],[-a*0.95,y0+h*0.6],[-a*0.5,y0+h*0.95],[0,y0+h],[a*0.5,y0+h*0.95],[a*0.95,y0+h*0.6],[a,y0],[a,y0-1]].map(p=>new THREE.Vector3(p[0],p[1],0))),g.L);
   add(new THREE.TubeGeometry(c,120,tr2,12,false),strapM(g.L));strapTop=c.getPoint(0.5);
-  for(const x of[-a,a]){const tab=new THREE.Mesh(new THREE.BoxGeometry(tr2*3,0.4,g.D*0.5),mat(1,1));tab.position.set(x,y0-0.6,0);tab.castShadow=true;group.add(tab)}
+  for(const x of[-a,a]){const tab=new THREE.Mesh(new THREE.BoxGeometry(tr2*3,0.4,g.D*0.5),mat(1,1,0,'strap'));tab.position.set(x,y0-0.6,0);tab.castShadow=true;group.add(tab)}
  }else if(g.s==='crossbody'||g.s==='bucket'){
   const x=g.Wt/2+tr;
   const c=fitCurve(h=>new THREE.CatmullRomCurve3([[-x,g.H-3],[-x,g.H],[-x*0.9,g.H+h*0.55],[-x*0.4,g.H+h*0.93],[0,g.H+h],[x*0.4,g.H+h*0.93],[x*0.9,g.H+h*0.55],[x,g.H],[x,g.H-3]].map(p=>new THREE.Vector3(p[0],p[1],0))),g.L);
   strapAdd(c,g.L,tr,200);strapTop=c.getPoint(0.5);
  }
- addLogo(g,group,st.lcol);addCharm(g,group);
+ {const lp=logoPlace(st,g).pos;addLogo(g,group,leatherOf(st,hasFlap()&&(lp==='flap'||lp==='back')?'flap':'body').c)}addCharm(g,group);
  if(st.engrave&&(g.s==='tote'||g.s==='box')){const rv=new THREE.CylinderGeometry(0.42,0.42,0.18,24),pts=[[-g.Wt*0.22,g.H-3],[g.Wt*0.22,g.H-3]];
   for(const [x,y] of pts)for(const zs of[1,-1]){const r=new THREE.Mesh(rv,gold());r.rotation.x=Math.PI/2;r.position.set(x,y,zs*(g.D/2+0.7));group.add(r)}}
  if(hasFlap()&&st.clasp!=='none'){
@@ -310,6 +312,8 @@ function labelSpot(o,L,ox,oy){
  return[(a+c)/2,(b+d)/2,c-a,d-b];
 }
 // raw=true returns the inner markup and its mm viewBox, for tiled printing.
+// paper lightly coloured by a piece's leather, so mixed pieces are easy to tell apart on screen
+const tint=hex=>{const n=parseInt(hex.slice(1),16),m=(v,w)=>Math.round(v*0.2+w*0.8);return`rgb(${m(n>>16,246)},${m(n>>8&255,239)},${m(n&255,228)})`};
 function sheetSVG(P,print,raw){
  const SH=60;
  // long straps are drawn shortened (cut them with a ruler); the DXF keeps full lengths
@@ -330,7 +334,7 @@ function sheetSVG(P,print,raw){
  let qid=0;
  for(const o of pieces){
   const {p,ox,oy}=o;
-  out+=`<path d="${path(p.cut,ox,oy)}" fill="${print?'none':p.lining?'#e8f0ee':'#f6efe4'}" stroke="${p.lining?'#3f6f68':'#261a12'}" stroke-width="${print?0.5:1.2}"${p.lining?' stroke-dasharray="6 2"':''}/>`;
+  out+=`<path d="${path(p.cut,ox,oy)}" fill="${print?'none':p.lining?'#e8f0ee':p.mat?tint(p.leather.c):'#f6efe4'}" stroke="${p.lining?'#3f6f68':'#261a12'}" stroke-width="${print?0.5:1.2}"${p.lining?' stroke-dasharray="6 2"':''}/>`;
   if(st.sa>0)out+=`<path d="${path(p.poly,ox,oy)}" fill="none" stroke="#261a12" stroke-width="0.4" stroke-dasharray="4 3"/>`;
   if(p.quilt&&st.quilt>0&&p.stitch){const id='q'+(print?'p':'s')+(qid++),q=st.quilt*10;let d='';
    const x0=o.ox+o.x0,y0=o.oy+o.y0,span=o.w+o.h;
@@ -346,11 +350,11 @@ function sheetSVG(P,print,raw){
    const L=p.logo,rot=L.rot||0,lx=L.x*10+ox,ly=-L.y*10+oy,lw=L.w*10,lh=L.h*10,across=rot%180?lw:lh;
    out+=`<rect x="${(lx-lw/2).toFixed(1)}" y="${(ly-lh/2).toFixed(1)}" width="${lw.toFixed(1)}" height="${lh.toFixed(1)}" fill="none" stroke="#c0613f" stroke-width="${print?0.4:1}" stroke-dasharray="3 2"/><text x="${lx.toFixed(1)}" y="${(ly+Math.min(across*0.2,4)).toFixed(1)}" font-size="${Math.min(across*0.5,print?5:fs)}" text-anchor="middle" fill="#c0613f" font-weight="700"${rot?` transform="rotate(${rot} ${lx.toFixed(1)} ${ly.toFixed(1)})"`:''}>H&amp;C logo</text>`}
   if(p.brk){const bx=p.brk[0]*10+ox,by=-(p.brk[1])*10+oy,bh=p.brk[2]*10;out+=`<path d="M${bx-4} ${by+3}l4 ${-(bh+6)/2}l-4 ${-(bh+6)/2}h8l4 ${(bh+6)/2}l-4 ${(bh+6)/2}z" fill="#fff" stroke="#261a12" stroke-width="${print?0.3:0.6}"/>`}
-  const [cx,cy,bw,bh]=labelSpot(o,p.logo,ox,oy),small=bh<fs*4.5,fit=(t,ff)=>Math.min(ff,bw/(t.length*0.56)),lab1=`${p.name} · cut ${p.count} · ${p.dims}${p.brk?' full length, shortened here':''}${p.spine?' · ↔ along the spine':''}`,f=small?fit(lab1,Math.min(fs,bh*0.42)):fit('Cut '+p.count+' · '+p.dims,fs);
+  const [cx,cy,bw,bh]=labelSpot(o,p.logo,ox,oy),small=bh<fs*4.5,fit=(t,ff)=>Math.min(ff,bw/(t.length*0.56)),lab1=`${p.name} · cut ${p.count} · ${p.mat?p.mat+' · ':''}${p.dims}${p.brk?' full length, shortened here':''}${p.spine?' · ↔ along the spine':''}`,f=small?fit(lab1,Math.min(fs,bh*0.42)):fit('Cut '+p.count+' · '+(p.mat?p.mat+' · ':'')+p.dims,fs);
   // on a shortened strap the label crosses the break mark, so it gets a paper-coloured outline
   const halo=p.brk?` paint-order="stroke" stroke="${print?'#fff':'#f6efe4'}" stroke-width="${(f*0.35).toFixed(2)}" stroke-linejoin="round"`:'';
   if(small)out+=`<text x="${cx}" y="${cy+f*0.35}" font-size="${f}" text-anchor="middle" font-weight="600"${halo}>${esc(lab1)}</text>`;
-  else out+=`<text x="${cx}" y="${cy-f*0.6}" font-size="${f*1.25}" text-anchor="middle" font-weight="700">${esc(p.name)}</text><text x="${cx}" y="${cy+f*0.9}" font-size="${f}" text-anchor="middle">Cut ${p.count} · ${esc(p.dims)}</text>${p.note&&p.note.length*f*0.45<bw?`<text x="${cx}" y="${cy+f*2.3}" font-size="${f*0.8}" text-anchor="middle" fill="#6f5d4f">${esc(p.note)}</text>`:''}`;
+  else out+=`<text x="${cx}" y="${cy-f*0.6}" font-size="${f*1.25}" text-anchor="middle" font-weight="700">${esc(p.name)}</text><text x="${cx}" y="${cy+f*0.9}" font-size="${f}" text-anchor="middle">Cut ${p.count} · ${p.mat?esc(p.mat)+' · ':''}${esc(p.dims)}</text>${p.note&&p.note.length*f*0.45<bw?`<text x="${cx}" y="${cy+f*2.3}" font-size="${f*0.8}" text-anchor="middle" fill="#6f5d4f">${esc(p.note)}</text>`:''}`;
  }
  const pad=print?10:6;
  if(raw)return{inner:out,x:-pad,y:-pad,w:W+2*pad,h:H+2*pad,boxes:[[0,0,60,head],...pieces.map(o=>[o.ox+o.x0,o.oy+o.y0,o.w,o.h])]};
@@ -378,18 +382,35 @@ function sliders(){
  for(const inp of el.querySelectorAll('input')){const k=inp.dataset.k;if(+inp.value!==st[k])inp.value=st[k];inp.previousElementSibling.textContent=inp.dataset.pct?(st[k]>0?'+':'')+st[k]+'%':fmt(+st[k])}
  $('edgeO').textContent=mm(st.edge);$('saO').textContent=st.sa?mm(st.sa):'none';
 }
+// the part of the bag the leather and colour pickers change: 'all' or one of PARTS
+let editPart='all';
+const cur=()=>leatherOf(st,editPart==='all'?'body':editPart);
+const colourName=c=>(LCOL.find(x=>x[1]===c)||['Custom'])[0];
+function parts(){
+ const list=partsFor(st);if(editPart!=='all'&&!list.includes(editPart))editPart='all';
+ const el=$('parts'),mixed=isMixed(st),key=list.join()+'|'+st.style+'|'+list.map(p=>Object.values(leatherOf(st,p)).join()).join();
+ if(el.dataset.key!==key){el.dataset.key=key;
+  el.innerHTML=`<button data-p="all">Whole bag</button>`+list.map(p=>{const L=leatherOf(st,p);return`<button data-p="${p}"><i style="background:${L.c}" aria-hidden="true"></i>${esc(partName(p,st.style))}</button>`}).join('')}
+ press(el,'button',b=>b.dataset.p===editPart);
+ const L=cur(),note=$('partNote');
+ if(editPart==='all')note.innerHTML=mixed?`This bag mixes ${new Set(list.map(p=>Object.values(leatherOf(st,p)).join())).size} leathers. A choice here sets the whole bag to it; choose a part to change only that part.`:'Choose a part to give it its own leather or colour.';
+ else{const same=editPart!=='body'&&L.t===st.ltype&&L.c===st.lcol;
+  note.innerHTML=`<b>${esc(partName(editPart,st.style))}:</b> ${esc(LT[L.t].n)}, ${esc(colourName(L.c).toLowerCase())}.${same?' Same as the body.':''}${editPart==='flap'?' On this bag the back and flap are cut in one piece.':''}${editPart!=='body'&&!same?' <button class="linkbtn" id="partReset">Match the body</button>':''}`}
+ $('mixW').hidden=st.style==='pouch';
+ if(!$('mixes').children.length)$('mixes').innerHTML=MIXES.map((m,i)=>`<button data-i="${i}"><span class="mixsw" aria-hidden="true">${['body','sides','flap','strap'].map(p=>`<i style="background:${(m[p]||m.body)[1]}"></i>`).join('')}</span><b>${esc(m.n)}</b><small>${esc(m.d)}</small></button>`).join('');
+}
 function ltypes(){
- const el=$('ltypes');
+ const el=$('ltypes'),L=cur();
  if(!el.children.length)el.innerHTML=Object.entries(LT).map(([k,t])=>`<button data-v="${k}"><canvas aria-hidden="true"></canvas>${esc(t.n)}</button>`).join('');
  // the swatches show each leather in the chosen colour, lit like the samples
- if(el.dataset.col!==st.lcol){el.dataset.col=st.lcol;leatherThumbs(el,st.lcol)}
- press(el,'button',b=>st.ltype===b.dataset.v);
- const t=LT[st.ltype];$('ltNote').textContent=`${t.look}. ${t.feel}`;
+ if(el.dataset.col!==L.c){el.dataset.col=L.c;leatherThumbs(el,L.c)}
+ press(el,'button',b=>L.t===b.dataset.v);
+ const t=LT[L.t];$('ltNote').textContent=`${t.look}. ${t.feel}`;
 }
 function swatches(){
  if(!$('colors').children.length)$('colors').innerHTML=LCOL.map(([n,c])=>`<button style="background:${c}" aria-label="${n}" title="${n}" data-c="${c}"></button>`).join('');
  if(!$('edges').children.length)$('edges').innerHTML=EDGE.map(([n,c])=>`<button style="background:${c||'conic-gradient(#b8763e 0 50%,#f6efe4 0)'}" aria-label="${n}" title="${n}" data-c="${c}"></button>`).join('');
- press($('colors'),'button',b=>b.dataset.c===st.lcol);press($('edges'),'button',b=>b.dataset.c===st.edgeCol);
+ press($('colors'),'button',b=>b.dataset.c===cur().c);press($('edges'),'button',b=>b.dataset.c===st.edgeCol);
 }
 function fillSelects(){
  $('thick').innerHTML=THICK.map(([m,o])=>`<option value="${m}">${m.toFixed(1)} mm (${o} oz)</option>`).join('');
@@ -420,10 +441,10 @@ function renderPattern(){
  const body=$('patBody'),figs=$('figs');
  const r=buildPattern(st),g=r.g;last=r;
  $('dims').textContent=g.s==='bucket'?`Ø ${fmt(g.W)} base · ${fmt(g.H)} tall`:`${fmt(g.W)} wide · ${fmt(g.H)} tall${g.s!=='pouch'?' · '+fmt(g.D)+' deep':''}`;
- const lt=LT[st.ltype],sqft=r.cm2/929.03*lt.waste,pieces=r.P.filter(p=>!p.lining).reduce((a,p)=>a+p.count,0),linPieces=r.P.filter(p=>p.lining).reduce((a,p)=>a+p.count,0);
+ const lt=LT[st.ltype],sqft=r.sqft,pieces=r.P.filter(p=>!p.lining).reduce((a,p)=>a+p.count,0),linPieces=r.P.filter(p=>p.lining).reduce((a,p)=>a+p.count,0);
  $('patH').textContent=`Cut ${pieces} pieces from about ${sqft.toFixed(1)} sq ft of leather${linPieces?`, plus ${linPieces} in lining`:''}`;
- $('patLead').textContent=`${r.P.length} pattern pieces drawn to scale, with ${st.sa>0?`a ${mm(st.sa)} seam allowance outside the stitch line`:`the stitch line ${mm(st.edge)} in`} and holes about every ${st.pitch} mm, spaced so both sides of every seam line up. Cut from ${lt.n.toLowerCase()}; the area includes ${Math.round((lt.waste-1)*100)}% extra for waste${lt.waste>1.35?' and pattern matching':''}. Lay straps along the spine, where hide stretches least.`;
- figs.innerHTML=[[sqft.toFixed(1)+' sq ft',lt.n.toLowerCase()+', '+st.thick+' mm'],[r.holes.toLocaleString(),'stitching holes to punch'],[fmtL(r.thread),'waxed thread, saddle stitch'],[pieces,'pieces to cut']].map(([b,s])=>`<div><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join('');
+ $('patLead').textContent=`${r.P.length} pattern pieces drawn to scale, with ${st.sa>0?`a ${mm(st.sa)} seam allowance outside the stitch line`:`the stitch line ${mm(st.edge)} in`} and holes about every ${st.pitch} mm, spaced so both sides of every seam line up. ${r.mixed?`Cut from ${r.leathers.length} leathers, listed under Leather to buy; each area includes that leather's own extra for waste and matching.`:`Cut from ${lt.n.toLowerCase()}; the area includes ${Math.round((lt.waste-1)*100)}% extra for waste${lt.waste>1.35?' and pattern matching':''}.`} Lay straps along the spine, where hide stretches least.`;
+ figs.innerHTML=[[sqft.toFixed(1)+' sq ft',(r.mixed?r.leathers.length+' leathers':lt.n.toLowerCase())+', '+st.thick+' mm'],[r.holes.toLocaleString(),'stitching holes to punch'],[fmtL(r.thread),'waxed thread, saddle stitch'],[pieces,'pieces to cut']].map(([b,s])=>`<div><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join('');
  const fitRows=r.fits.map(c=>`<li class="${c.ok?'':'off'}"><span>${esc(c.name)}<br><span class="tip">${esc(c.detail)}</span></span><b>${c.ok?'Fits':'Check'}</b></li>`).join('');
  const seamRows=r.seams.map(s=>s.joined
   ?`<li><span>${esc(s.n)}<br><span class="tip">${fmt(s.l)} of stitch line, holes ${gapText(s.gaps)}</span></span><b>${s.h} holes each side</b></li>`
@@ -431,9 +452,10 @@ function renderPattern(){
  body.innerHTML=`<div class="cols"><div id="sheet">${sheetSVG(r.P,false)}</div><div>
  ${fitRows?`<h3 style="margin-top:0">Hardware and fit check</h3><ul class="seams">${fitRows}</ul>`:''}
  <h3${fitRows?'':' style="margin-top:0"'}>Seams and hole counts</h3><ul class="seams">${seamRows}</ul><p class="tip">Both sides of each seam are punched from the same stitch line, so their holes match one for one, with a hole on every corner. Prick through the printed marks, or walk the iron from corner to corner: each run is spaced evenly, within a fraction of a millimetre of the iron. Glue the edges together with contact cement before stitching.</p>
- <h3>Working with ${esc(lt.n.toLowerCase())}</h3><ul class="seams">${lt.tips.map(t=>`<li><span>${esc(t)}</span></li>`).join('')}</ul>
+ ${r.mixed?`<h3>Leather to buy</h3><ul class="seams">${r.leathers.map(L=>`<li><span><i class="dot" style="background:${L.c}"></i>${esc(LT[L.t].n)}, ${esc(colourName(L.c).toLowerCase())}<br><span class="tip">${esc(L.pieces.join(', '))} · includes ${Math.round((LT[L.t].waste-1)*100)}% extra</span></span><b>${L.sqft.toFixed(1)} sq ft</b></li>`).join('')}</ul><p class="tip">One thickness, ${st.thick} mm, is used for every part, so the seams stitch evenly. Ask your supplier to split each leather to it.</p>`:''}
+ ${[...new Set(r.leathers.map(L=>L.t))].map(t=>`<h3>Working with ${esc(LT[t].n.toLowerCase())}</h3><ul class="seams">${LT[t].tips.map(x=>`<li><span>${esc(x)}</span></li>`).join('')}</ul>`).join('')}
  ${r.hw.length?`<h3>Hardware and supplies</h3><ul class="seams">${r.hw.map(([n,v])=>`<li><span>${esc(n)}<br><span class="tip">${esc(v)}</span></span></li>`).join('')}</ul>`:''}
- <h3>Cut list</h3><ul class="seams">${r.P.map(p=>`<li><span>${esc(p.name)}<br><span class="tip">${esc(p.dims)}${p.note?' · '+esc(p.note):''}</span></span><b>× ${p.count}</b></li>`).join('')}</ul></div></div>`;
+ <h3>Cut list</h3><ul class="seams">${r.P.map(p=>`<li><span>${p.mat?`<i class="dot" style="background:${p.leather.c}"></i>`:''}${esc(p.name)}<br><span class="tip">${p.mat?esc(p.mat)+' · ':''}${esc(p.dims)}${p.note?' · '+esc(p.note):''}</span></span><b>× ${p.count}</b></li>`).join('')}</ul></div></div>`;
 }
 const fileBase=()=>`hook-and-chain-${st.style}-${Math.round(st.W)}cm`;
 // the pattern is drawn on the first frame; until then there is nothing to save
@@ -485,7 +507,7 @@ function restore(snap){const prevStyle=st.style;st=JSON.parse(snap);lastSnap=sna
 function undo(){clearTimeout(update.t);commit();if(!hist.length)return;redo.push(lastSnap);restore(hist.pop())}
 function redoStep(){clearTimeout(update.t);commit();if(!redo.length)return;hist.push(lastSnap);restore(redo.pop())}
 function update(){
- cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{segs();sizes();sliders();ltypes();swatches();syncForm();syncLeathers(st);build3D();if(!dragging)renderPattern();save();undoBtns()});
+ cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{segs();sizes();sliders();parts();ltypes();swatches();syncForm();syncLeathers(leatherView());build3D();if(!dragging)renderPattern();save();undoBtns()});
  if(!dragging){clearTimeout(update.t);update.t=setTimeout(commit,400)}
 }
 
@@ -495,12 +517,36 @@ $('style').onclick=e=>pick(e,b=>{st.style=b.dataset.v;if(R3)R3.refit=true;Object
 $('sizes').onclick=e=>pick(e,b=>{const w=+b.dataset.w;if(st.style==='twohandle'){const [W,H,D]=SIZE2[w];Object.assign(st,{W,H,D,T:14,R:1.5,F:Math.round(H*0.42*2)/2,L:w+8,S:1.5})}else Object.assign(st,{W:w,H:Math.round(w*0.79*2)/2,D:Math.round(w*0.36*2)/2,T:18,R:1.5,F:Math.round(w*0.34*2)/2,L:Math.round((w*0.8+10)*2)/2,S:1.5});update()});
 $('units').onclick=e=>pick(e,b=>{st.units=b.dataset.v;update()});
 $('sliders').addEventListener('input',e=>{const k=e.target.dataset.k;if(!k)return;st[k]=+e.target.value;update()});
-$('colors').onclick=e=>pick(e,b=>{st.lcol=b.dataset.c;update()});
+$('colors').onclick=e=>pick(e,b=>chooseColour(b.dataset.c));
 $('quilt').onchange=e=>{st.quilt=+e.target.value;update()};
 $('chain').onchange=e=>{st.chain=e.target.value;update()};
-function chooseLeather(k){st.ltype=k;st.thick=LT[k].thick;if(k==='suede'&&!st.sa)st.sa=7;if(k!=='suede'&&st.sa===7)st.sa=0;update()}
+// the body's leather sets the thickness and, for suede, a turned-seam allowance
+function bodyLeather(k){st.ltype=k;st.thick=LT[k].thick;if(k==='suede'&&!st.sa)st.sa=7;if(k!=='suede'&&st.sa===7)st.sa=0}
+// set one setting ('T' leather or 'C' colour) for the part being edited.
+// A part matching the body follows it ('' in its setting); changing the body leaves other parts as they were.
+function choosePart(kind,v){
+ const bodyKey=kind==='T'?'ltype':'lcol',others=PARTS.filter(p=>p!=='body');
+ if(editPart==='all'){for(const p of others)st[p+kind]='';if(kind==='T')bodyLeather(v);else st.lcol=v}
+ else if(editPart==='body'){for(const p of others)if(!st[p+kind])st[p+kind]=st[bodyKey];if(kind==='T')bodyLeather(v);else st.lcol=v}
+ else st[editPart+kind]=v;
+ for(const p of others)if(st[p+kind]===st[bodyKey])st[p+kind]='';
+ update();
+}
+const chooseLeather=k=>choosePart('T',k),chooseColour=c=>choosePart('C',c);
+// the leather samples show and change the part being edited
+const leatherView=()=>({...st,ltype:cur().t,lcol:cur().c});
 $('ltypes').onclick=e=>pick(e,b=>chooseLeather(b.dataset.v));
-initLeathers({get:()=>st,chooseLeather,chooseColour:c=>{st.lcol=c;update()},pause:on=>{if(R3)R3.paused=on}});
+$('parts').onclick=e=>pick(e,b=>{editPart=b.dataset.p;update()});
+$('partNote').onclick=e=>{if(e.target.id!=='partReset')return;st[editPart+'T']='';st[editPart+'C']='';update()};
+function applyMix(m){bodyLeather(m.body[0]);st.lcol=m.body[1];
+ for(const p of PARTS.filter(p=>p!=='body')){const v=m[p]||m.body;st[p+'T']=v[0]===st.ltype?'':v[0];st[p+'C']=v[1]===st.lcol?'':v[1]}
+ editPart='all';update();
+ const miss=mixMissing(m);
+ toast(`${m.n}: ${m.d}.`+(miss.length?` This style has no ${miss.map(p=>p==='flap'?'flap':partName(p,st.style).toLowerCase()).join(' or ')}, so that part won't show; try Top handle.`:'')+' Press Undo to go back.',miss.length?6000:3500)}
+// parts a mix colours that the current style doesn't have
+const mixMissing=m=>PARTS.filter(p=>p!=='body'&&m[p]&&!partsFor({...st}).includes(p));
+$('mixes').onclick=e=>pick(e,b=>applyMix(MIXES[+b.dataset.i]));
+initLeathers({get:leatherView,chooseLeather,chooseColour,pause:on=>{if(R3)R3.paused=on}});
 $('logo').onclick=e=>pick(e,b=>{st.logo=b.dataset.v;update()});
 $('finish').onchange=e=>{st.finish=e.target.value;update()};
 $('logoPos').onchange=e=>{st.logoPos=e.target.value;update()};
@@ -573,27 +619,17 @@ if(R3){
  view.addEventListener('pointerleave',()=>{if(!dragging)tip.style.display='none'});
 }
 
-/* ---------- install as an app ---------- */
-// Chrome, Edge and Android hand over their install prompt; Safari installs from its own menu, so the button explains where.
-const ua=navigator.userAgent,installBtn=$('install');
-const iOS=/iPhone|iPad|iPod/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1); // iPads report a Mac
-const macSafari=!iOS&&/Macintosh/.test(ua)&&/Version\/(1[7-9]|[2-9]\d)\./.test(ua)&&!/Chrome|Chromium|Edg|OPR|Firefox/.test(ua);
-const installed=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
-const howTo=iOS?'To install: tap the Share button, then “Add to Home Screen”.':macSafari?'To install: open the File menu, then choose “Add to Dock”.':'';
-let installPrompt=null;
-if(howTo&&!installed())installBtn.hidden=false;
-addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;installBtn.hidden=false});
-addEventListener('appinstalled',()=>{installPrompt=null;installBtn.hidden=true;toast('Installed. Bag Planner now opens from your apps, even without a connection.',5000)});
-installBtn.onclick=()=>{
- if(installPrompt){const p=installPrompt;installPrompt=null;installBtn.hidden=true;try{p.prompt().catch(()=>{})}catch(e){}return}
- toast(howTo||'Use your browser’s menu to install this page as an app.',7000);
-};
+/* ---------- install as an app, and offline ---------- */
+setupInstall($('install'),toast);
+keepOffline();
 
-if('serviceWorker' in navigator&&import.meta.env.PROD){addEventListener('load',()=>{
- navigator.serviceWorker.register('./sw.js').catch(()=>{});
- // the font list was loaded before the offline worker took over: hand it over, so the logos look the same offline
- navigator.serviceWorker.ready.then(reg=>{
-  const lists=[...document.querySelectorAll('link[rel=stylesheet]')].map(l=>l.href).filter(u=>u.startsWith('https://fonts.googleapis.com/'));
-  if(lists.length)reg.active?.postMessage({keep:lists});
- }).catch(()=>{});
-})}
+/* ---------- links from the front page: planner.html#style=tote or #mix=2 ---------- */
+{const h=new URLSearchParams(location.hash.slice(1)),sty=h.get('style'),mx=MIXES[+h.get('mix')];
+ if(sty&&STYLES[sty]||h.has('mix')&&mx){
+  clearTimeout(update.t);commit();
+  if(sty&&STYLES[sty]){st.style=sty;Object.assign(st,STYLES[sty]);if(R3)R3.refit=true}
+  if(h.has('mix')&&mx){if(mixMissing(mx).length){st.style='tophandle';Object.assign(st,STYLES.tophandle);if(R3)R3.refit=true}applyMix(mx)}
+  else update();
+  history.replaceState(null,'',location.pathname+location.search);
+ }}
+

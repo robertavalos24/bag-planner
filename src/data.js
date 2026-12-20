@@ -69,6 +69,35 @@ export function leatherFacts(k) {
     extra: `Buy ${Math.round((t.waste - 1) * 100)}% extra`,
   };
 }
+// The parts of a bag that can have their own leather. '' in a part's setting means "the same as the body".
+export const PARTS = ['body', 'sides', 'flap', 'strap'];
+export function partName(part, style) {
+  if (part === 'sides') return style === 'bucket' ? 'Base' : style === 'box' ? 'Sides & base' : 'Gusset';
+  return { body: 'Body', flap: 'Back & flap', strap: style === 'tophandle' || style === 'twohandle' || style === 'tote' || style === 'box' ? 'Handles' : 'Strap' }[part];
+}
+// which parts this design has: a pouch has no gusset or strap, only flap styles have a flap, and a plain chain has no leather strap
+export function partsFor(st) {
+  const flap = st.style === 'crossbody' || st.style === 'tophandle' || st.style === 'twohandle';
+  const chain = st.chain === 'chain' && chainStyles.includes(st.style);
+  return PARTS.filter((p) => p === 'body' || (p === 'sides' && st.style !== 'pouch') || (p === 'flap' && flap) || (p === 'strap' && st.style !== 'pouch' && !chain));
+}
+// the leather and colour of one part
+export function leatherOf(st, part) {
+  if (part === 'body' || !PARTS.includes(part)) return { t: st.ltype, c: st.lcol };
+  return { t: st[part + 'T'] || st.ltype, c: st[part + 'C'] || st.lcol };
+}
+// true when any part this design has differs from the body
+export function isMixed(st) {
+  return partsFor(st).some((p) => { const l = leatherOf(st, p); return l.t !== st.ltype || l.c !== st.lcol; });
+}
+// Ready-made combinations; each sets the body and any parts it names.
+export const MIXES = [
+  { n: 'Classic two-tone', d: 'Gold tan body, black gusset and handles', body: ['pebbled', '#a8692e'], sides: ['pebbled', '#1f1d1d'], strap: ['box', '#1f1d1d'] },
+  { n: 'Croc flap', d: 'Black pebbled body with a glossy croc flap', body: ['pebbled', '#1f1d1d'], flap: ['croc', '#1f1d1d'] },
+  { n: 'Heritage', d: 'Natural veg-tan with chestnut trim', body: ['vegtan', '#d9b48a'], sides: ['vegtan', '#7a4320'], strap: ['vegtan', '#7a4320'] },
+  { n: 'Soft suede', d: 'Taupe suede, smooth chestnut gusset and straps', body: ['suede', '#8b7d6b'], sides: ['fine', '#7a4320'], strap: ['fine', '#7a4320'] },
+  { n: 'Colour block', d: 'Navy body, chalk gusset, oxblood flap and handles', body: ['fine', '#22304a'], sides: ['fine', '#e6ded0'], flap: ['fine', '#5e1b1e'], strap: ['fine', '#5e1b1e'] },
+];
 export const LCOL = [['Gold tan', '#a8692e'], ['Chestnut', '#7a4320'], ['Black', '#1f1d1d'], ['Taupe', '#8b7d6b'], ['Chalk', '#e6ded0'], ['Orange', '#d4601f'], ['Oxblood', '#5e1b1e'], ['Forest', '#2f5a3c'], ['Navy', '#22304a'], ['Natural', '#d9b48a']];
 export const EDGE = [['Match the leather', ''], ['Black', '#1b1918'], ['Oxblood', '#5a1418'], ['Tan', '#a8662f'], ['Cream', '#eadfc8'], ['Navy', '#1e2a44'], ['Red', '#b3202a']];
 // leather thickness in mm, with its weight in ounces
@@ -95,6 +124,9 @@ export const RANGES = { edge: [2.5, 7, 0.5], sa: [0, 15, 1], logoSize: [1.5, 12,
 export const CHOICES = {
   units: ['cm', 'in'],
   ltype: Object.keys(LT),
+  sidesT: ['', ...Object.keys(LT)],
+  flapT: ['', ...Object.keys(LT)],
+  strapT: ['', ...Object.keys(LT)],
   logo: ['none', ...Object.keys(LNAME)],
   finish: ['deboss', 'foil', 'plate'],
   logoPos: ['auto', 'front', 'flap', 'corner', 'back'],
@@ -115,4 +147,5 @@ export const DEFAULTS = {
   style: 'tophandle', units: 'cm', ...STYLES.tophandle, lcol: '#a8692e', ltype: 'pebbled', thick: 1.6, pitch: 3.85, quilt: 0,
   chain: 'leather', clasp: 'none', edgeCol: '', logo: 'none', hwFinish: 'gold', charm: 'none', engrave: true, finish: 'foil',
   logoPos: 'auto', logoSize: 4.5, edge: 4, sa: 0, seamType: 'edge', lining: 'none', pocket: 'none', FR: 4, ends: 'square', punch: 5,
+  sidesT: '', sidesC: '', flapT: '', flapC: '', strapT: '', strapC: '',
 };

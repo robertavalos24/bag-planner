@@ -1,11 +1,12 @@
-// The installable app: the manifest, its icons and screenshots, the page's links to them, and the offline worker.
+// The installable app: the manifest, its icons and screenshots, the pages' links to them, and the offline worker.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 
 const pub = (f) => new URL('../public/' + f, import.meta.url);
 const manifest = JSON.parse(readFileSync(pub('manifest.webmanifest'), 'utf8'));
-const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const html = readFileSync(new URL('../planner.html', import.meta.url), 'utf8');
+const home = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 
 // pixel size of a PNG or JPEG file
 function imageSize(file) {
@@ -23,7 +24,7 @@ function imageSize(file) {
 }
 
 test('manifest opens the app in its own window from whatever folder it is served from', () => {
-  assert.equal(manifest.start_url, './');
+  assert.equal(manifest.start_url, './planner.html'); // the installed app opens straight into the planner
   assert.equal(manifest.scope, './');
   assert.equal(manifest.display, 'standalone');
   assert.ok(manifest.name && manifest.description);
@@ -62,7 +63,7 @@ test('screenshots for the install dialog on a computer and on a phone', () => {
 });
 
 test('the page links the manifest and an iPhone home screen icon', () => {
-  assert.match(html, /<link rel="manifest" href="\/manifest\.webmanifest">/);
+  for (const page of [html, home]) assert.match(page, /<link rel="manifest" href="\/manifest\.webmanifest">/);
   const apple = html.match(/<link rel="apple-touch-icon" href="\/([^"]+)">/);
   assert.ok(apple, 'apple-touch-icon link');
   const { type, w, h } = imageSize(pub(apple[1]));
@@ -86,6 +87,23 @@ test('the leather picker opens all eight leathers up close, in a dialog with a n
   assert.ok(label, 'dialog');
   assert.match(html, new RegExp(`<h2 id="${label[1]}">[^<]+</h2>`));
   assert.match(html, /<button id="leathersClose" class="lclose" aria-label="Close">/);
+});
+
+test('the front page opens the planner, each style and each mix, and every picture it shows exists', () => {
+  assert.ok((home.match(/href="planner\.html"/g) || []).length >= 3, 'Open the planner links');
+  for (const s of ['tophandle', 'twohandle', 'crossbody', 'tote', 'box', 'bucket', 'pouch']) assert.match(home, new RegExp(`href="planner\\.html#style=${s}"`), s);
+  for (let i = 0; i < 5; i++) assert.match(home, new RegExp(`href="planner\\.html#mix=${i}"`), 'mix ' + i);
+  const pics = [...home.matchAll(/<img[^>]* src="\.\/([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(pics.length >= 20, 'pictures: ' + pics.length);
+  for (const f of new Set(pics)) assert.ok(existsSync(new URL('../' + f, import.meta.url)), f + ' exists');
+  for (const tag of home.match(/<img[^>]*>/g)) assert.match(tag, /alt="[^"]*"/, 'every picture has alt text: ' + tag.slice(0, 60));
+  assert.match(home, /<button class="btn line install-btn" type="button" hidden>/);
+  assert.match(home, /<script type="module" src="\/src\/home\.js"><\/script>/);
+});
+
+test('the offline worker keeps both pages', () => {
+  const sw = readFileSync(pub('sw.js'), 'utf8');
+  assert.match(sw, /c\.addAll\(\['\.\/', '\.\/planner\.html'/);
 });
 
 test('the offline worker has the lines the build fills in', () => {

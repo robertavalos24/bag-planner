@@ -7,7 +7,7 @@
 // Construction: seams are stitched flush, through two edge margins pressed together.
 // A gusset, side or bucket wall is therefore cut to the length of the panel's stitch
 // line (plus the margin at each end), and punched hole for hole with it.
-import { LT, EDGE, LINING, LNAME, hasFlap, chainStyles } from './data.js';
+import { LT, LCOL, EDGE, LINING, LNAME, hasFlap, chainStyles, leatherOf, isMixed } from './data.js';
 import { plen, area, roundPoly, offsetPoly, insetRounded, punch, subPath } from './geometry.js';
 import { fitChecks, dRingFor } from './seams.js';
 
@@ -58,6 +58,11 @@ const gapsMm = (runs) => {
   const g = runs.map((r) => (r.len / r.n) * 10);
   return [Math.min(...g), Math.max(...g)];
 };
+
+// which part of the bag each leather piece belongs to (anything else is body)
+const PIECE_PART = { 'Back + flap': 'flap', Gusset: 'sides', Side: 'sides', Base: 'sides', Welt: 'sides', Strap: 'strap', Handle: 'strap', 'Weaving lace': 'strap' };
+const colourName = (c) => (LCOL.find((x) => x[1].toLowerCase() === c.toLowerCase()) || ['custom colour'])[0];
+export const leatherLabel = (l) => `${LT[l.t].n}, ${colourName(l.c).toLowerCase()}`;
 
 export function buildPattern(st) {
   const g = geo(st), { fmt, fmtL, mm } = formats(st.units);
@@ -257,11 +262,15 @@ export function buildPattern(st) {
   if (st.engrave && (g.s === 'tote' || g.s === 'box')) hw.push(['Branded double-cap rivets, 8 mm', (chain ? '4' : '8') + ', stamped H&C', 1]);
   if (st.charm === 'disc') hw.push(['Logo charm', '32 mm engraved disc on a 14 mm split ring', 1]);
   if (st.charm === 'tag') hw.push(['Leather hang tag', '3.2 × 5 cm, H&C stamped, with eyelet and split ring', 1]);
-  const lt = LT[st.ltype];
-  if (lt && lt.stiff) {
-    const s2 = P.filter((p) => p.quilt || p.name === 'Gusset' || p.name === 'Side' || p.name === 'Base').reduce((a, p) => a + Math.abs(area(p.poly)) * p.count, 0);
-    hw.push(['Stiffener (bonded leather or Salpa), 0.8 mm', (s2 / 929.03).toFixed(1) + ' sq ft, cut 3 mm inside the stitch line']);
+  // each leather piece belongs to a part of the bag, which may have its own leather
+  for (const p of P) {
+    if (p.lining) continue;
+    p.part = PIECE_PART[p.name] || 'body';
+    p.leather = leatherOf(st, p.part);
   }
+  // stiffener backs the panels and gusset of any leather that cannot hold its own shape
+  const s2 = P.filter((p) => !p.lining && LT[p.leather.t].stiff && (p.quilt || p.name === 'Gusset' || p.name === 'Side' || p.name === 'Base')).reduce((a, p) => a + Math.abs(area(p.poly)) * p.count, 0);
+  if (s2 > 0) hw.push(['Stiffener (bonded leather or Salpa), 0.8 mm', (s2 / 929.03).toFixed(1) + ' sq ft, cut 3 mm inside the stitch line']);
   if (st.edgeCol) hw.push(['Edge paint', (EDGE.find((x) => x[1] === st.edgeCol) || ['custom'])[0]]);
 
   // welted seams: a strip sits in each main seam
@@ -308,7 +317,15 @@ export function buildPattern(st) {
   if (P.some((p) => p.roundEnds)) hw.push(['Round strap end punch', 'the width of the strap, or cut the ends round with a knife']);
 
   // lay tall pieces on their side, then add the seam allowance and total up
+  const mixed = isMixed(st);
+  for (const p of P) {
+    if (p.lining || p.leather) continue;
+    p.part = PIECE_PART[p.name] || 'body';
+    p.leather = leatherOf(st, p.part);
+  }
+  if (mixed) for (const p of P) if (p.leather) p.mat = leatherLabel(p.leather);
   let holes = 0, cm2 = 0, liningCm2 = 0, sewn = 0;
+  const byLeather = new Map();
   for (const p of P) {
     const xs = p.poly.map((q) => q[0]), ys = p.poly.map((q) => q[1]);
     if (!p.folds && Math.max(...ys) - Math.min(...ys) > 1.3 * (Math.max(...xs) - Math.min(...xs))) {
@@ -322,7 +339,14 @@ export function buildPattern(st) {
     p.cut = sa > 0 ? offsetPoly(p.poly, sa) : p.poly;
     holes += p.holes.length * p.count;
     if (p.lining) liningCm2 += Math.abs(area(p.cut)) * p.count;
-    else cm2 += Math.abs(area(p.cut)) * p.count;
+    else {
+      const a = Math.abs(area(p.cut)) * p.count, key = p.leather.t + p.leather.c;
+      cm2 += a;
+      if (!byLeather.has(key)) byLeather.set(key, { ...p.leather, cm2: 0, pieces: [] });
+      const L = byLeather.get(key);
+      L.cm2 += a;
+      L.pieces.push(p.name);
+    }
     sewn += p.sewn || 0;
     if (p.quilt && st.quilt > 0) sewn += ((Math.abs(area(p.poly)) * 2 * Math.SQRT2) / st.quilt) * p.count * 0.6;
   }
@@ -350,5 +374,8 @@ export function buildPattern(st) {
 
   const hasStrap = P.some((p) => (p.name === 'Strap' || p.name === 'Handle') && !/cord/.test(p.note || ''));
   const fits = fitChecks(g, { edge: m, clasp: st.clasp, hasFlap: flap, logo: st.logo !== 'none' ? logoPlace(st, g) : null, strapW: g.S, hasStrap });
-  return { g, P, seams, fits, holes, cm2, liningCm2, thread, hw: hw.map(([n, v]) => [n, v]) };
+  // leather to buy: each leather's area with its own allowance for waste and matching, body first
+  const leathers = [...byLeather.values()].map((L) => ({ ...L, pieces: [...new Set(L.pieces)], sqft: (L.cm2 / 929.03) * LT[L.t].waste }));
+  const total = leathers.reduce((a, L) => a + L.sqft, 0);
+  return { g, P, seams, fits, holes, cm2, liningCm2, thread, leathers, sqft: total, mixed, hw: hw.map(([n, v]) => [n, v]) };
 }

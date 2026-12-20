@@ -3,123 +3,140 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hook &amp; Chain Bag Planner</title>
-<meta name="description" content="Shape a saddle-stitched leather bag in 3D, then get a 1:1 cutting pattern with stitch holes that line up across every seam, a cut list and hardware.">
-<meta name="theme-color" content="#2b1d14">
+<title>Hook &amp; Chain Bag Planner: design a leather bag and print its pattern</title>
+<meta name="description" content="Shape a saddle-stitched leather bag in 3D, mix its leathers and colours, and print a full-size cutting pattern with every stitch hole marked. Free, in your browser, and it works offline.">
+<meta name="theme-color" content="#2a1b12">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-title" content="Bag Planner">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=Playfair+Display:ital,wght@1,700&family=Great+Vibes&family=Bebas+Neue&family=Cinzel:wght@700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/src/style.css">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=Playfair+Display:wght@600;700&family=Cinzel:wght@700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/src/home.css">
 </head>
 <body>
-<header><div class="in">
-<div class="htext">
-<h1>Bag planner</h1>
-<p>Shape a saddle-stitched leather bag in 3D, then get the 1:1 cutting pattern with stitch holes that line up across every seam, a cut list and hardware.</p>
-</div>
-<div class="files">
-<button id="install" class="ghost" hidden>Install app</button>
-<button id="newDesign" class="ghost">New</button>
-<button id="openDesign" class="ghost">Open design</button>
-<button id="saveDesign">Save design</button>
-<input type="file" id="designFile" accept=".json,application/json" hidden>
-</div>
-</div></header>
+<a class="skip" href="#main">Skip to the page</a>
+<header class="top">
+  <a class="mark" href="./">Hook &amp; Chain</a>
+  <nav aria-label="On this page">
+    <a href="#styles">Styles</a><a href="#mixed">Mixed leathers</a><a href="#leathers">Leathers</a><a href="#pattern">The pattern</a><a href="#install">Install</a>
+  </nav>
+  <a class="btn brass slim" href="planner.html">Open the planner</a>
+</header>
 
-<main>
-<div id="view"><div id="vbar"><button id="vHandles" aria-pressed="true">Shape handles</button><button data-cam="front">Front</button><button data-cam="side">Side</button><button data-cam="three">3/4</button><button data-cam="top">Top</button><span class="sp"></span><button id="undo" disabled>Undo</button><button id="redo" disabled>Redo</button></div><div id="tip"></div><div id="vfoot"><div id="dims"></div><div id="hint">Drag a yellow dot to reshape · drag anywhere else to turn · scroll or pinch to zoom</div></div><div id="err">The 3D view could not start in this browser. The pattern below still works.</div></div>
-<aside id="ctl">
-<label class="k">Bag style</label>
-<div class="seg styles" id="style">
-<button data-v="tophandle">Top-handle flap</button><button data-v="twohandle">Two-handle flap</button><button data-v="crossbody">Crossbody</button><button data-v="tote">Tote</button><button data-v="box">Box bag</button><button data-v="bucket">Bucket</button><button data-v="pouch">Pouch</button>
-</div>
-<label class="k">Units</label>
-<div class="seg" id="units"><button data-v="cm">cm</button><button data-v="in">inches</button></div>
+<main id="main">
+<section class="hero">
+  <div class="hero-copy">
+    <h1>Design the bag in 3D. Print the pattern it needs.</h1>
+    <p class="lede">Shape a saddle-stitched leather bag, choose its leathers, and print a full-size cutting pattern with every stitch hole marked, so both sides of each seam line up hole for hole.</p>
+    <div class="actions">
+      <a class="btn brass" href="planner.html">Open the planner</a>
+      <button class="btn line install-btn" type="button" hidden>Install the app</button>
+    </div>
+    <p class="aside">Free, in your browser. Once opened, it works without a connection.</p>
+  </div>
+  <figure class="hero-art">
+    <img class="hero-sheet" src="./src/home/pattern.svg" alt="" width="700" height="590">
+    <img class="hero-bag" src="./src/home/hero.jpg" alt="A top-handle flap bag in gold tan pebbled calfskin with a black gusset and black box calf handle, drawn by the planner" width="640" height="800">
+    <figcaption>A 26 cm top-handle flap bag in the planner, with its pattern underneath.</figcaption>
+  </figure>
+</section>
 
-<h3>Size and shape</h3>
-<div class="seg" id="sizes" hidden></div>
-<div id="sliders"></div>
+<div class="seam" aria-hidden="true"></div>
 
-<div id="ltW"><h3>Leather</h3>
-<div class="lts" id="ltypes"></div>
-<p class="tip" id="ltNote"></p>
-<button id="leathersOpen" class="lopen">See all eight leathers up close</button></div>
-<h3>Colour</h3>
-<div class="sw" id="colors"></div>
+<section id="styles" class="styles-band">
+  <div class="intro">
+    <h2>Seven bags to start from</h2>
+    <p>Pick one to open it in the planner. Then change any size by dragging the bag or with the sliders, round its corners, and add a clasp, chain or logo.</p>
+  </div>
+  <ul class="styles">
+    <li><a href="planner.html#style=tophandle"><img src="./src/home/tophandle.jpg" alt="" width="560" height="700" loading="lazy"><b>Top-handle flap</b><span>A structured bag with a flap and one rolled handle</span></a></li>
+    <li><a href="planner.html#style=twohandle"><img src="./src/home/twohandle.jpg" alt="" width="560" height="700" loading="lazy"><b>Two-handle flap</b><span>Two rolled handles over a deep flap</span></a></li>
+    <li><a href="planner.html#style=crossbody"><img src="./src/home/crossbody.jpg" alt="" width="560" height="700" loading="lazy"><b>Crossbody</b><span>A flap bag on a long leather strap or chain</span></a></li>
+    <li><a href="planner.html#style=tote"><img src="./src/home/tote.jpg" alt="" width="560" height="700" loading="lazy"><b>Tote</b><span>An open top with two handles and a gusset</span></a></li>
+    <li><a href="planner.html#style=box"><img src="./src/home/box.jpg" alt="" width="560" height="700" loading="lazy"><b>Box bag</b><span>Separate sides and base for square corners</span></a></li>
+    <li><a href="planner.html#style=bucket"><img src="./src/home/bucket.jpg" alt="" width="560" height="700" loading="lazy"><b>Bucket</b><span>A round base with a tapered wall, unrolled flat for you</span></a></li>
+    <li><a href="planner.html#style=pouch"><img src="./src/home/pouch.jpg" alt="" width="560" height="700" loading="lazy"><b>Pouch</b><span>A zipped pouch from two panels</span></a></li>
+  </ul>
+</section>
 
-<div id="lopts">
-<h3>Leather and stitching</h3>
-<div class="grid2">
-<div><label class="k" for="thick">Thickness</label><select id="thick"></select></div>
-<div><label class="k" for="pitch">Pricking iron</label><select id="pitch"></select></div>
-</div>
-<div class="row"><label class="k" for="edge">Stitch line from edge</label><output id="edgeO"></output><input type="range" id="edge" min="2.5" max="7" step="0.5"></div>
-<div class="row"><label class="k" for="sa">Seam allowance (0 for edge-stitched)</label><output id="saO"></output><input type="range" id="sa" min="0" max="15" step="1"></div>
-<p class="tip">Most hand-stitched bags are cut to finished size with flush edges, so seam allowance stays at 0. Use an allowance for turned or machine-sewn construction.</p>
-</div>
+<section id="mixed" class="mixed">
+  <div class="mixed-copy">
+    <h2>Mix leathers on one bag</h2>
+    <p>Give the body, gusset, flap and handles their own leather and colour. The pattern names the leather on every piece and tells you how much of each to buy.</p>
+    <ul class="mixes">
+      <li><a href="planner.html#mix=0"><img src="./src/home/mix0.jpg" alt="" width="200" height="250" loading="lazy"><span><b>Classic two-tone</b>Gold tan body, black gusset and handles</span></a></li>
+      <li><a href="planner.html#mix=1"><img src="./src/home/mix1.jpg" alt="" width="200" height="250" loading="lazy"><span><b>Croc flap</b>Black pebbled body with a glossy croc flap</span></a></li>
+      <li><a href="planner.html#mix=2"><img src="./src/home/mix2.jpg" alt="" width="200" height="250" loading="lazy"><span><b>Heritage</b>Natural veg-tan with chestnut trim</span></a></li>
+      <li><a href="planner.html#mix=3"><img src="./src/home/mix3.jpg" alt="" width="200" height="250" loading="lazy"><span><b>Soft suede</b>Taupe suede, smooth chestnut gusset and straps</span></a></li>
+      <li><a href="planner.html#mix=4"><img src="./src/home/mix4.jpg" alt="" width="200" height="250" loading="lazy"><span><b>Colour block</b>Navy body, chalk gusset, oxblood flap and handles</span></a></li>
+    </ul>
+  </div>
+  <figure class="mixed-art">
+    <img src="./src/home/mix4.jpg" alt="A top-handle flap bag in navy, with a chalk gusset and an oxblood flap and handle" width="640" height="800" loading="lazy">
+  </figure>
+</section>
 
-<h3>Construction</h3>
-<label class="k">Seam style</label>
-<div class="seg" id="seamType"><button data-v="edge">Edge-stitched</button><button data-v="welted">Welted</button><button data-v="turned">Turned</button></div>
-<p class="tip" id="seamTip" style="margin:-8px 0 12px"></p>
-<div class="grid2">
-<div><label class="k" for="lining">Lining</label><select id="lining"><option value="none">None (unlined)</option><option value="pigskin">Pigskin, 0.6 mm</option><option value="canvas">Cotton canvas</option><option value="microsuede">Microsuede</option></select></div>
-<div><label class="k" for="pocket">Inside pocket</label><select id="pocket"><option value="none">None</option><option value="slip">Slip pocket</option><option value="zip">Zip pocket</option></select></div>
-</div>
-<div id="endsW">
-<label class="k">Strap, handle and pocket corners</label>
-<div class="seg" id="ends"><button data-v="square">Square</button><button data-v="rounded">Rounded</button><button data-v="round">Fully round</button></div>
-<div class="row" id="punchW"><label class="k" for="punch">Corner punch radius</label><output id="punchO"></output><input type="range" id="punch" min="2" max="15" step="1"></div>
-</div>
+<section id="leathers" class="leathers-band">
+  <div class="intro">
+    <h2>Eight leathers, lit the way they look</h2>
+    <p>Each has its own grain, shine and usual thickness, and the planner gives you tips for working it. In the planner, open <em>See all eight leathers up close</em> and move the light across them in any colour.</p>
+  </div>
+  <ul class="leathers">
+    <li><img src="./src/home/leather-pebbled.jpg" alt="" width="480" height="360" loading="lazy"><b>Pebbled calfskin</b><span>Soft and matte, with an irregular raised grain</span></li>
+    <li><img src="./src/home/leather-fine.jpg" alt="" width="480" height="360" loading="lazy"><b>Fine-grain embossed calfskin</b><span>A tight cross-hatched emboss with a light sheen</span></li>
+    <li><img src="./src/home/leather-tumbled.jpg" alt="" width="480" height="360" loading="lazy"><b>Tumbled bull calf</b><span>A large, flat, slouchy pebble</span></li>
+    <li><img src="./src/home/leather-box.jpg" alt="" width="480" height="360" loading="lazy"><b>Box calf</b><span>Smooth and glazed to a high shine</span></li>
+    <li><img src="./src/home/leather-vegtan.jpg" alt="" width="480" height="360" loading="lazy"><b>Smooth vegetable-tanned</b><span>A satin finish that darkens to a patina</span></li>
+    <li><img src="./src/home/leather-croc.jpg" alt="" width="480" height="360" loading="lazy"><b>Croc-embossed calfskin</b><span>A glossy embossed belly-scale pattern</span></li>
+    <li><img src="./src/home/leather-ostrich.jpg" alt="" width="480" height="360" loading="lazy"><b>Ostrich-embossed calfskin</b><span>Raised quill bumps on a fine grain</span></li>
+    <li><img src="./src/home/leather-suede.jpg" alt="" width="480" height="360" loading="lazy"><b>Suede</b><span>A velvety, matte nap</span></li>
+  </ul>
+</section>
 
-<div id="dopts">
-<h3>Details</h3>
-<div class="grid2">
-<div id="quiltW"><label class="k" for="quilt">Quilting</label><select id="quilt"><option value="0">None</option><option value="3">3 cm diamonds</option><option value="4">4 cm diamonds</option><option value="5">5 cm diamonds</option><option value="6.5">6.5 cm diamonds</option><option value="8">8 cm diamonds</option></select></div>
-<div id="chainW" hidden><label class="k" for="chain">Strap</label><select id="chain"><option value="leather">Leather</option><option value="chain">Metal chain</option><option value="woven">Chain with leather woven through</option></select></div>
-<div id="claspW"><label class="k" for="clasp">Closure</label><select id="clasp"><option value="none">None</option><option value="turnlock">Twist-lock</option><option value="snap">Magnetic snap</option></select></div>
-</div>
-<div id="edgeW"><label class="k">Edge paint</label><div class="sw" id="edges"></div></div>
-<h3>Hook &amp; Chain logo</h3>
-<div class="seg logos" id="logo"></div>
-<div id="logoOpts" class="grid2">
-<div id="finishW"><label class="k" for="finish">Finish</label><select id="finish"><option value="deboss">Blind deboss</option><option value="foil">Gold foil</option><option value="plate">Metal plate</option></select></div>
-<div><label class="k" for="logoPos">Position</label><select id="logoPos"></select></div>
-<div class="row" style="grid-column:1/-1"><label class="k" for="logoSize">Logo size</label><output id="logoSizeO"></output><input type="range" id="logoSize" min="1.5" max="12" step="0.5"></div>
-</div>
-</div>
-<h3>Branded hardware</h3>
-<div class="grid2">
-<div><label class="k" for="hwFinish">Metal finish</label><select id="hwFinish"><option value="gold">Gold</option><option value="silver">Palladium (silver)</option><option value="gunmetal">Gunmetal</option><option value="rose">Rose gold</option></select></div>
-<div><label class="k" for="charm">Charm</label><select id="charm"><option value="none">None</option><option value="disc">Engraved logo disc</option><option value="tag">Stamped leather hang tag</option></select></div>
-</div>
-<label class="k check"><input type="checkbox" id="engrave"> Engrave the logo on the clasp and add stamped rivets</label>
-</aside>
+<section id="pattern" class="pattern-band">
+  <div class="pattern-copy">
+    <h2>A pattern you can cut from</h2>
+    <p>Every piece is drawn at full size from the bag you designed. The holes on a gusset are spaced from the same stitch line as the panel it joins, so they match one for one, with a hole on every corner.</p>
+    <dl class="legend">
+      <div><dt><svg viewBox="0 0 60 12" aria-hidden="true"><path d="M2 6H58" stroke="#261a12" stroke-width="2"/></svg>Solid line</dt><dd>Cut here</dd></div>
+      <div><dt><svg viewBox="0 0 60 12" aria-hidden="true"><path d="M2 6H58" stroke="#1f9e8f" stroke-width="2" stroke-dasharray="5 3"/></svg>Teal dashes</dt><dd>The stitch line</dd></div>
+      <div><dt><svg viewBox="0 0 60 12" aria-hidden="true"><path d="M6 9l3-6M18 9l3-6M30 9l3-6M42 9l3-6M54 9l3-6" stroke="#261a12" stroke-width="1.6"/></svg>Slanted marks</dt><dd>Stitching holes, spaced for your pricking iron</dd></div>
+      <div><dt><svg viewBox="0 0 60 12" aria-hidden="true"><path d="M2 6H58" stroke="#c0613f" stroke-width="2" stroke-dasharray="9 4"/></svg>Orange dashes</dt><dd>Fold here</dd></div>
+    </dl>
+    <p>Print it tiled on Letter or A4 with blank pages left out, save it as a full-size SVG, or send a DXF in millimetres to a laser cutter or Cricut. You also get the cut list, the leather to buy, the thread length and the hardware.</p>
+  </div>
+  <figure class="pattern-art">
+    <img src="./src/home/pattern.svg" alt="The pattern for the bag at the top of the page: front, back and flap, gusset and handle pieces with stitch lines, holes and fold lines" width="700" height="590" loading="lazy">
+  </figure>
+</section>
+
+<div class="seam" aria-hidden="true"></div>
+
+<section id="install" class="install-band">
+  <div class="intro">
+    <h2>Keep it on your phone or computer</h2>
+    <p>Install the planner like an app. It gets its own icon and window, opens without a connection in the workshop, and updates itself when you are back online.</p>
+  </div>
+  <ul class="ways">
+    <li><b>Chrome or Edge on a computer</b>Press <em>Install the app</em> on this page, or the install icon at the right of the address bar.</li>
+    <li><b>Safari on a Mac</b>Open the File menu, then choose <em>Add to Dock</em>.</li>
+    <li><b>Android</b>Press <em>Install the app</em>, or open Chrome’s menu and choose <em>Install app</em>.</li>
+    <li><b>iPhone or iPad</b>In Safari, tap the Share button, then <em>Add to Home Screen</em>.</li>
+  </ul>
+  <div class="actions">
+    <a class="btn brass" href="planner.html">Open the planner</a>
+    <button class="btn line install-btn" type="button" hidden>Install the app</button>
+  </div>
+</section>
 </main>
 
-<section class="pat"><div class="in">
-<h2 id="patH"></h2>
-<p class="lead" id="patLead"></p>
-<div class="figs" id="figs"></div>
-<div class="acts" id="acts">
-<button id="dlSvg">Download 1:1 pattern (SVG)</button>
-<button id="dlDxf">Download for laser / Cricut (DXF)</button>
-<span class="printgrp"><button id="printTiles">Print on home printer</button><select id="paper" aria-label="Paper size"><option value="letter">US Letter</option><option value="a4">A4</option></select></span>
-<button class="ghost" id="cp">Copy SVG</button>
-</div>
-<div id="patBody"></div>
-<p class="note">Swatch first: thread and leather vary, so punch a test piece and print the 50 mm check square before cutting good hide.</p>
-</div></section>
-<dialog id="leathers" aria-labelledby="lh"><div class="lin">
-<div class="lhead"><div><h2 id="lh">Leathers up close</h2><p class="tip" id="lsub"></p></div><button id="leathersClose" class="lclose" aria-label="Close">×</button></div>
-<div class="sw" id="lcolors" role="group" aria-label="Colour"></div>
-<div class="lgrid" id="lgrid"></div>
-<p class="tip">Each sample is a piece about 8 × 6 cm, with the same grain and shine as the 3D bag. Under it, the cut edge, enlarged.</p>
-</div></dialog>
+<footer class="foot">
+  <span class="mark">Hook &amp; Chain</span>
+  <p>A planner for saddle-stitched leather bags. Your designs stay in your browser; save one to a file to keep it or move it to another device.</p>
+  <a href="planner.html">Open the planner</a>
+</footer>
 <div id="toast" role="status"></div>
-<script type="module" src="/src/main.js"></script>
+<script type="module" src="/src/home.js"></script>
 </body>
 </html>

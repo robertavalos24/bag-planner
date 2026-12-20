@@ -25,7 +25,7 @@ export function sanitize(input) {
     } else if (RANGES[k]) out[k] = isNum(v) ? clamp(v, RANGES[k][0], RANGES[k][1]) : DEFAULTS[k];
     else if (CHOICES[k]) out[k] = CHOICES[k].includes(v) ? v : DEFAULTS[k];
     else if (k === 'lcol') out[k] = typeof v === 'string' && HEX.test(v) ? v : DEFAULTS[k];
-    else if (k === 'edgeCol') out[k] = v === '' || (typeof v === 'string' && HEX.test(v)) ? v : DEFAULTS[k];
+    else if (k === 'edgeCol' || k === 'sidesC' || k === 'flapC' || k === 'strapC') out[k] = v === '' || (typeof v === 'string' && HEX.test(v)) ? v : DEFAULTS[k];
     else if (k === 'engrave') out[k] = typeof v === 'boolean' ? v : DEFAULTS[k];
     else out[k] = typeof v === typeof DEFAULTS[k] ? v : DEFAULTS[k];
   }

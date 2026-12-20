@@ -1,13 +1,14 @@
-// Offline support: keep the app and its fonts so the planner opens in the workshop without a connection.
+// Offline support: keep the front page, the planner and its fonts, so both open in the workshop without a connection.
 // Paths are relative to this file, so the app works from any folder.
 // The build fills in CACHE and FILES (see vite.config.js): every version keeps all of its files from the
 // first visit in a cache of its own, and the old version's cache is cleared once the new one takes over.
 const CACHE = 'bag-planner-dev';
 const FILES = [];
 const HOME = new URL('./', self.location).href;
+const PLANNER = new URL('./planner.html', self.location).href;
 const FONT = /^https:\/\/fonts\.(googleapis|gstatic)\.com\//;
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './manifest.webmanifest', './icon.svg', ...FILES])));
+  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './planner.html', './manifest.webmanifest', './icon.svg', ...FILES])));
   self.skipWaiting();
 });
 self.addEventListener('activate', (event) => {
@@ -62,8 +63,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   // everything else (the page, the font list, icons): the network first so updates arrive, the cache when offline
+  // each page is kept under its own address, without any #link or ?query, and falls back to the planner offline
   if (request.mode === 'navigate') {
-    event.respondWith(fetch(request).then((res) => keep(HOME, res)).catch(() => caches.match(HOME)));
+    const page = url.pathname.endsWith('/planner.html') ? PLANNER : url.pathname.endsWith('/') || url.pathname.endsWith('/index.html') ? HOME : url.origin + url.pathname;
+    event.respondWith(fetch(request).then((res) => keep(page, res)).catch(() => caches.match(page).then((hit) => hit || caches.match(PLANNER))));
     return;
   }
   event.respondWith(fetch(request).then((res) => keep(request, res)).catch(() => caches.match(request)));

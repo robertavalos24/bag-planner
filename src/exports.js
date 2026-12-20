@@ -61,7 +61,7 @@ export function buildDXF(pieces, { holeDiameter = 1, gap = 12 } = {}) {
       }
       g(0, 'TEXT'); g(8, 'LABEL');
       g(10, (box.x0 + ox + dx + 4).toFixed(3)); g(20, (box.y0 + oy + 4).toFixed(3)); g(40, 5);
-      g(1, `${p.name} ${copy + 1}/${p.count}`.replace(/[^\x20-\x7e]/g, '-'));
+      g(1, `${p.name}${p.mat ? ` (${p.mat})` : ''} ${copy + 1}/${p.count}`.replace(/[^\x20-\x7e]/g, '-'));
     }
   }
   g(0, 'ENDSEC');
