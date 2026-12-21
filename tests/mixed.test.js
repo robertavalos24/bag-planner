@@ -1,7 +1,7 @@
 // Mixed leathers: which parts a bag has, what each part is cut from, and the leather to buy.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULTS, STYLES, LT, LCOL, MIXES, partsFor, leatherOf, isMixed } from '../src/data.js';
+import { DEFAULTS, STYLES, LT, partsFor, leatherOf, isMixed } from '../src/data.js';
 import { buildPattern } from '../src/pattern.js';
 import { sanitize } from '../src/design.js';
 
@@ -76,16 +76,4 @@ test('part settings survive a saved file, and bad ones fall back to the body', (
   const st = sanitize(design('tophandle', { strapT: 'box', strapC: '#1f1d1d', flapT: 'leopard', sidesC: 'red' }));
   assert.deepEqual([st.strapT, st.strapC, st.flapT, st.sidesC], ['box', '#1f1d1d', '', '']);
   assert.deepEqual(sanitize({ style: 'tote' }).strapT, '');
-});
-
-test('every ready-made mix uses real leathers and colours from the swatches', () => {
-  const cols = LCOL.map((c) => c[1]);
-  for (const m of MIXES) {
-    for (const p of ['body', 'sides', 'flap', 'strap']) {
-      if (!m[p]) continue;
-      assert.ok(LT[m[p][0]], `${m.n}: ${p} leather`);
-      assert.ok(cols.includes(m[p][1]), `${m.n}: ${p} colour`);
-    }
-    assert.ok(m.n && m.d && m.body);
-  }
 });

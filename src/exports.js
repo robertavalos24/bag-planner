@@ -19,8 +19,9 @@ export function downloadBlob(filename, data, type) {
 // stitched on only some sides), HOLES (punch marks as
 // 1 mm circles), FOLD (fold lines), LINING (lining and pocket outlines),
 // LABEL (piece names).
+// Crochet pieces are worked, not cut, so they are left out.
 export function buildDXF(pieces, { holeDiameter = 1, gap = 12 } = {}) {
-  const laid = packPieces(pieces, gap);
+  const laid = packPieces(pieces.filter((p) => !p.crochet), gap);
   const out = [];
   const g = (code, value) => out.push(String(code), String(value));
 
@@ -115,7 +116,7 @@ export function tilePages(sheet, paperKey = 'letter', { margin = 10, overlap = 1
         `<rect x="${x}" y="${y}" width="${tw}" height="${th}" fill="none" stroke="#999" stroke-width="0.2"/>`,
         `<text x="${x + tw - 3}" y="${y + th - 3}" font-size="5" text-anchor="end" fill="#999">${label} · row ${r + 1} of ${rows}, column ${c + 1} of ${cols}</text>`,
       ].join('');
-      pages.push(`<section class="page"><svg xmlns="http://www.w3.org/2000/svg" width="${tw}mm" height="${th}mm" viewBox="${x} ${y} ${tw} ${th}" font-family="Outfit, Arial, sans-serif" fill="#261a12">${sheet.inner}${marks}</svg></section>`);
+      pages.push(`<section class="page"><svg xmlns="http://www.w3.org/2000/svg" width="${tw}mm" height="${th}mm" viewBox="${x} ${y} ${tw} ${th}" font-family="Arial, Helvetica, sans-serif" fill="#1C1917">${sheet.inner}${marks}</svg></section>`);
     }
   }
   return { pages, rows, cols, paper, margin };

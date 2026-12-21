@@ -1,10 +1,10 @@
-// One leather surface, the same on the 3D bag and on the leather samples: the leather's colour with its grain,
+// One surface, leather or crochet, the same on the 3D bag and on the samples: the material's colour with its grain,
 // the tilt of the grain for the light (normal map), where it shines (roughness map) and its clear coat, which
 // follows the grain as a glaze does, and how deep its hollows lie (ambient occlusion, which three.js reads from
 // a second uv set: withUv2 gives a geometry one). Textures are laid out in centimetres: a surface's uv is in cm and the
 // texture repeats every tileOf(type) cm. Centred grains (an alligator belly) have their middle at uv (0, 0).
 import * as THREE from 'three';
-import { LT, tileOf } from './data.js';
+import { MAT, tileOf } from './data.js';
 import { grainCanvas, normalOf, roughOf, aoOf } from './grain.js';
 
 function tex(canvas, type, srgb) {
@@ -12,7 +12,7 @@ function tex(canvas, type, srgb) {
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.anisotropy = 8;
   t.repeat.set(r, r);
-  if (LT[type].centred) t.offset.set(0.5, 0.5);
+  if (MAT[type].centred) t.offset.set(0.5, 0.5);
   if (srgb) t.encoding = THREE.sRGBEncoding;
   return t;
 }
@@ -21,9 +21,9 @@ function tex(canvas, type, srgb) {
 // tiny ones, which then shine together as one surface instead of glittering one by one.
 const FOLLOW = { lizard: 0.15, stingray: 0.35 };
 
-// A new material (with its own textures, which dispose() frees) for leather type in colour col.
+// A new material (with its own textures, which dispose() frees) for leather or crochet type in colour col.
 export function leatherMaterial(type, col, side = THREE.FrontSide) {
-  const L = LT[type], normal = tex(normalOf(type), type);
+  const L = MAT[type], soft = type === 'suede' || !!L.crochet, normal = tex(normalOf(type), type);
   const m = new THREE.MeshPhysicalMaterial({
     map: tex(grainCanvas(type, col), type, true),
     normalMap: normal,
@@ -32,7 +32,7 @@ export function leatherMaterial(type, col, side = THREE.FrontSide) {
     metalness: 0,
     clearcoat: L.clear,
     clearcoatRoughness: 0.16,
-    envMapIntensity: type === 'suede' ? 0.35 : 1,
+    envMapIntensity: soft ? 0.85 : 1,
     side,
   });
   const ao = aoOf(type), hollows = ao && tex(ao, type);
@@ -44,8 +44,8 @@ export function leatherMaterial(type, col, side = THREE.FrontSide) {
     // the glaze shines on the tops of the grain, not down in the gaps between scales
     if (hollows) m.clearcoatMap = hollows;
   }
-  // suede's nap catches the light at a low angle, a little paler than the leather
-  if (type === 'suede') m.sheen = new THREE.Color(col).lerp(new THREE.Color('#ffffff'), 0.3).convertSRGBToLinear();
+  // suede's nap, and the soft jersey of T-shirt yarn, catch the light at a low angle, a little paler than the colour
+  if (soft) m.sheen = new THREE.Color(col).lerp(new THREE.Color('#ffffff'), L.crochet ? 0.18 : 0.3).convertSRGBToLinear();
   return m;
 }
 

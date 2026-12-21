@@ -4,90 +4,109 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hook &amp; Chain Bag Planner</title>
-<meta name="description" content="Shape a saddle-stitched leather bag in 3D, then get a 1:1 cutting pattern with stitch holes that line up across every seam, a cut list and hardware.">
-<meta name="theme-color" content="#2b1d14">
+<meta name="description" content="Design a bag in leather, crochet or both, open it to see inside, then get a full-size pattern: every leather piece with its stitch holes, every crochet piece with its stitch and row counts.">
+<meta name="theme-color" content="#FAF8F5">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-title" content="Bag Planner">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=Playfair+Display:ital,wght@1,700&family=Great+Vibes&family=Bebas+Neue&family=Cinzel:wght@700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,600;1,400;1,700&family=Space+Grotesk:wght@500;600&family=Great+Vibes&family=Bebas+Neue&family=Cinzel:wght@700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/src/style.css">
 </head>
 <body>
-<header><div class="in">
-<div class="htext">
-<h1><a href="./" class="home" title="Hook &amp; Chain Bag Planner home">Bag planner</a></h1>
-<p>Shape a saddle-stitched leather bag in 3D, then get the 1:1 cutting pattern with stitch holes that line up across every seam, a cut list and hardware.</p>
-</div>
+<header class="bar"><div class="in">
+<a class="brand" href="./" title="Hook &amp; Chain Bag Planner home"><img src="./src/home/wordmark.webp" alt="Hook &amp; Chain" width="302" height="112"></a>
+<h1>Bag planner</h1>
 <div class="files">
 <button id="install" class="ghost" hidden>Install app</button>
 <button id="newDesign" class="ghost">New</button>
-<button id="openDesign" class="ghost">Open design</button>
-<button id="saveDesign">Save design</button>
+<button id="openDesign" class="ghost">Open</button>
+<button id="saveDesign">Save</button>
 <input type="file" id="designFile" accept=".json,application/json" hidden>
 </div>
 </div></header>
 
 <main>
-<div id="view"><div id="vbar"><button id="vHandles" aria-pressed="true">Shape handles</button><button data-cam="front">Front</button><button data-cam="side">Side</button><button data-cam="three">3/4</button><button data-cam="top">Top</button><span class="sp"></span><button id="undo" disabled>Undo</button><button id="redo" disabled>Redo</button></div><div id="tip"></div><div id="vfoot"><div id="dims"></div><div id="hint">Drag a yellow dot to reshape · drag anywhere else to turn · scroll or pinch to zoom</div></div><div id="err">The 3D view could not start in this browser. The pattern below still works.</div></div>
-<aside id="ctl">
-<label class="k">Bag style</label>
-<div class="seg styles" id="style">
-<button data-v="tophandle">Top-handle flap</button><button data-v="twohandle">Two-handle flap</button><button data-v="crossbody">Crossbody</button><button data-v="tote">Tote</button><button data-v="box">Box bag</button><button data-v="bucket">Bucket</button><button data-v="pouch">Pouch</button>
+<div id="view">
+<div id="plate"><b id="pName"></b><span id="pMat"></span><span id="dims"></span></div>
+<p id="hint">Drag a dot to reshape. Drag anywhere else to turn the bag.</p>
+<div id="vbar" role="toolbar" aria-label="The 3D view">
+<span class="grp"><button data-cam="front">Front</button><button data-cam="side">Side</button><button data-cam="three">3/4</button><button data-cam="top">Top</button></span>
+<button id="openBag" class="open">Open bag</button>
+<button id="vHandles" aria-pressed="true">Reshape</button>
+<span class="grp"><button id="undo" class="ico" disabled aria-label="Undo" title="Undo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button><button id="redo" class="ico" disabled aria-label="Redo" title="Redo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button></span>
 </div>
-<label class="k">Units</label>
-<div class="seg" id="units"><button data-v="cm">cm</button><button data-v="in">inches</button></div>
+<div id="tip"></div>
+<div id="err">The 3D view could not start in this browser. The pattern below still works.</div>
+</div>
 
-<h3>Size and shape</h3>
+<aside id="ctl">
+<div class="tabs" id="tabs" role="tablist" aria-label="Design your bag">
+<button role="tab" id="tab-shape" data-tab="shape" aria-controls="pane-shape" aria-selected="true">Shape</button>
+<button role="tab" id="tab-materials" data-tab="materials" aria-controls="pane-materials" aria-selected="false" tabindex="-1">Materials</button>
+<button role="tab" id="tab-ideas" data-tab="ideas" aria-controls="pane-ideas" aria-selected="false" tabindex="-1">Ideas</button>
+<button role="tab" id="tab-inside" data-tab="inside" aria-controls="pane-inside" aria-selected="false" tabindex="-1">Inside</button>
+<button role="tab" id="tab-details" data-tab="details" aria-controls="pane-details" aria-selected="false" tabindex="-1">Details</button>
+<button role="tab" id="tab-making" data-tab="making" aria-controls="pane-making" aria-selected="false" tabindex="-1">Making</button>
+</div>
+
+<section class="pane" id="pane-shape" role="tabpanel" aria-labelledby="tab-shape">
+<h3>Bag style</h3>
+<div class="seg styles" id="style">
+<button data-v="tophandle"><svg viewBox="0 0 48 40" aria-hidden="true"><path d="M9 36 12 17h24l3 19zM12 17v8q12 6 24 0v-8M18 17C18 4 30 4 30 17"/></svg>Top handle</button>
+<button data-v="twohandle"><svg viewBox="0 0 48 40" aria-hidden="true"><path d="M7 36 10 18h28l3 18zM10 18v9h28v-9M15 18C15 6 27 6 27 18M21 18c0-10 12-10 12 0"/></svg>Two handle</button>
+<button data-v="crossbody"><svg viewBox="0 0 48 40" aria-hidden="true"><path d="M10 20h28v13q0 3-3 3H13q-3 0-3-3zM10 20v7q14 8 28 0v-7M13 20C8 2 40 2 35 20"/></svg>Crossbody</button>
+<button data-v="tote"><svg viewBox="0 0 48 40" aria-hidden="true"><path d="M8 15h32l-3 21H11zM16 15C16 1 32 1 32 15"/></svg>Tote</button>
+<button data-v="box"><svg viewBox="0 0 48 40" aria-hidden="true"><path d="M9 17h30v19H9zM17 17C17 5 31 5 31 17M9 22h30"/></svg>Box bag</button>
+<button data-v="bucket"><svg viewBox="0 0 48 40" aria-hidden="true"><path d="M13 15l2 21h18l2-21M13 15a11 3 0 0 0 22 0a11 3 0 0 0-22 0M15 14C13 1 35 1 33 14"/></svg>Bucket</button>
+<button data-v="pouch"><svg viewBox="0 0 48 40" aria-hidden="true"><path d="M8 13h32v20q0 3-3 3H11q-3 0-3-3zM11 18h26M33 18v5"/></svg>Pouch</button>
+</div>
 <div class="seg" id="sizes" hidden></div>
+<div class="headrow"><h3>Size and shape</h3><div class="seg mini" id="units" role="group" aria-label="Units"><button data-v="cm">cm</button><button data-v="in">inches</button></div></div>
 <div id="sliders"></div>
+</section>
 
-<div id="ltW"><h3>Leather</h3>
-<label class="k" id="partsL">Apply to</label>
+<section class="pane" id="pane-materials" role="tabpanel" aria-labelledby="tab-materials" hidden>
+<div id="ltW">
+<h3 id="partsL">Which part</h3>
 <div class="seg parts" id="parts" role="group" aria-labelledby="partsL"></div>
 <p class="tip" id="partNote"></p>
 <div class="lts" id="ltypes"></div>
 <p class="tip" id="ltNote"></p>
-<button id="leathersOpen" class="lopen">See all twelve leathers up close</button></div>
-<h3>Colour</h3>
+<button id="leathersOpen" class="lopen">See every leather and stitch up close</button>
+</div>
+<div class="headrow"><h3>Colour</h3><span class="val" id="colName"></span></div>
 <div class="sw" id="colors"></div>
-<div id="mixW"><h3>Mixed leather ideas</h3>
-<div class="mixes" id="mixes"></div></div>
+</section>
 
-<div id="lopts">
-<h3>Leather and stitching</h3>
-<div class="grid2">
-<div><label class="k" for="thick">Thickness</label><select id="thick"></select></div>
-<div><label class="k" for="pitch">Pricking iron</label><select id="pitch"></select></div>
-</div>
-<div class="row"><label class="k" for="edge">Stitch line from edge</label><output id="edgeO"></output><input type="range" id="edge" min="2.5" max="7" step="0.5"></div>
-<div class="row"><label class="k" for="sa">Seam allowance (0 for edge-stitched)</label><output id="saO"></output><input type="range" id="sa" min="0" max="15" step="1"></div>
-<p class="tip">Most hand-stitched bags are cut to finished size with flush edges, so seam allowance stays at 0. Use an allowance for turned or machine-sewn construction.</p>
-</div>
+<section class="pane" id="pane-ideas" role="tabpanel" aria-labelledby="tab-ideas" hidden>
+<p class="lede">Twenty-one bags to start from. Choose one to see it here in 3D, then make it yours. Undo brings your own bag back.</p>
+<label class="k check"><input type="checkbox" id="keepShape"> Keep my bag’s shape and change only its materials</label>
+<h3>Leather with leather</h3>
+<div class="looks" id="looksLeather"></div>
+<h3>Leather with crochet</h3>
+<div class="looks" id="looksCrochet"></div>
+</section>
 
-<h3>Construction</h3>
-<label class="k">Seam style</label>
-<div class="seg" id="seamType"><button data-v="edge">Edge-stitched</button><button data-v="welted">Welted</button><button data-v="turned">Turned</button></div>
-<p class="tip" id="seamTip" style="margin:-8px 0 12px"></p>
-<div class="grid2">
-<div><label class="k" for="lining">Lining</label><select id="lining"><option value="none">None (unlined)</option><option value="pigskin">Pigskin, 0.6 mm</option><option value="canvas">Cotton canvas</option><option value="microsuede">Microsuede</option></select></div>
-<div><label class="k" for="pocket">Inside pocket</label><select id="pocket"><option value="none">None</option><option value="slip">Slip pocket</option><option value="zip">Zip pocket</option></select></div>
-</div>
-<div id="endsW">
-<label class="k">Strap, handle and pocket corners</label>
-<div class="seg" id="ends"><button data-v="square">Square</button><button data-v="rounded">Rounded</button><button data-v="round">Fully round</button></div>
-<div class="row" id="punchW"><label class="k" for="punch">Corner punch radius</label><output id="punchO"></output><input type="range" id="punch" min="2" max="15" step="1"></div>
-</div>
+<section class="pane" id="pane-inside" role="tabpanel" aria-labelledby="tab-inside" hidden>
+<p class="lede" id="insideNote">The bag is open so you can see what you choose here. Drag to look around inside it.</p>
+<h3>Lining</h3>
+<div class="seg" id="liningSeg"><button data-v="none">Unlined</button><button data-v="pigskin">Pigskin</button><button data-v="canvas">Canvas</button><button data-v="microsuede">Microsuede</button></div>
+<p class="tip" id="liningTip"></p>
+<h3>Inside pocket</h3>
+<div class="seg" id="pocketSeg"><button data-v="none">None</button><button data-v="slip">Slip pocket</button><button data-v="zip">Zip pocket</button></div>
+<p class="tip" id="pocketTip"></p>
+</section>
 
+<section class="pane" id="pane-details" role="tabpanel" aria-labelledby="tab-details" hidden>
 <div id="dopts">
-<h3>Details</h3>
 <div class="grid2">
-<div id="quiltW"><label class="k" for="quilt">Quilting</label><select id="quilt"><option value="0">None</option><option value="3">3 cm diamonds</option><option value="4">4 cm diamonds</option><option value="5">5 cm diamonds</option><option value="6.5">6.5 cm diamonds</option><option value="8">8 cm diamonds</option></select></div>
-<div id="chainW" hidden><label class="k" for="chain">Strap</label><select id="chain"><option value="leather">Leather</option><option value="chain">Metal chain</option><option value="woven">Chain with leather woven through</option></select></div>
 <div id="claspW"><label class="k" for="clasp">Closure</label><select id="clasp"><option value="none">None</option><option value="turnlock">Twist-lock</option><option value="snap">Magnetic snap</option></select></div>
+<div id="chainW" hidden><label class="k" for="chain">Strap</label><select id="chain"><option value="leather">Leather or crochet</option><option value="chain">Metal chain</option><option value="woven">Chain, woven through</option></select></div>
+<div id="quiltW"><label class="k" for="quilt">Quilting</label><select id="quilt"><option value="0">None</option><option value="3">3 cm diamonds</option><option value="4">4 cm diamonds</option><option value="5">5 cm diamonds</option><option value="6.5">6.5 cm diamonds</option><option value="8">8 cm diamonds</option></select></div>
 </div>
-<div id="edgeW"><label class="k">Edge paint</label><div class="sw" id="edges"></div></div>
+<div id="edgeW"><div class="headrow"><h3>Edge paint</h3><span class="val" id="edgeName"></span></div><div class="sw" id="edges"></div></div>
 <h3>Hook &amp; Chain logo</h3>
 <div class="seg logos" id="logo"></div>
 <div id="logoOpts" class="grid2">
@@ -96,12 +115,34 @@
 <div class="row" style="grid-column:1/-1"><label class="k" for="logoSize">Logo size</label><output id="logoSizeO"></output><input type="range" id="logoSize" min="1.5" max="12" step="0.5"></div>
 </div>
 </div>
-<h3>Branded hardware</h3>
+<h3>Hardware</h3>
 <div class="grid2">
 <div><label class="k" for="hwFinish">Metal finish</label><select id="hwFinish"><option value="gold">Gold</option><option value="silver">Palladium (silver)</option><option value="gunmetal">Gunmetal</option><option value="rose">Rose gold</option></select></div>
 <div><label class="k" for="charm">Charm</label><select id="charm"><option value="none">None</option><option value="disc">Engraved logo disc</option><option value="tag">Stamped leather hang tag</option></select></div>
 </div>
 <label class="k check"><input type="checkbox" id="engrave"> Engrave the logo on the clasp and add stamped rivets</label>
+</section>
+
+<section class="pane" id="pane-making" role="tabpanel" aria-labelledby="tab-making" hidden>
+<p class="lede" id="makingNote">How the leather is cut and stitched. The pattern below follows these.</p>
+<div id="lopts">
+<div class="grid2">
+<div><label class="k" for="thick">Leather thickness</label><select id="thick"></select></div>
+<div><label class="k" for="pitch">Pricking iron</label><select id="pitch"></select></div>
+</div>
+<div class="row"><label class="k" for="edge">Stitch line from edge</label><output id="edgeO"></output><input type="range" id="edge" min="2.5" max="7" step="0.5"></div>
+<div class="row"><label class="k" for="sa">Seam allowance</label><output id="saO"></output><input type="range" id="sa" min="0" max="15" step="1"></div>
+<p class="tip">Most hand-stitched bags are cut to finished size with flush edges, so the allowance stays at none. Use one for turned or machine-sewn seams.</p>
+</div>
+<h3>Seam style</h3>
+<div class="seg" id="seamType"><button data-v="edge">Edge-stitched</button><button data-v="welted">Welted</button><button data-v="turned">Turned</button></div>
+<p class="tip" id="seamTip"></p>
+<div id="endsW">
+<h3>Strap, handle and pocket corners</h3>
+<div class="seg" id="ends"><button data-v="square">Square</button><button data-v="rounded">Rounded</button><button data-v="round">Fully round</button></div>
+<div class="row" id="punchW"><label class="k" for="punch">Corner punch radius</label><output id="punchO"></output><input type="range" id="punch" min="2" max="15" step="1"></div>
+</div>
+</section>
 </aside>
 </main>
 
@@ -110,19 +151,20 @@
 <p class="lead" id="patLead"></p>
 <div class="figs" id="figs"></div>
 <div class="acts" id="acts">
-<button id="dlSvg">Download 1:1 pattern (SVG)</button>
-<button id="dlDxf">Download for laser / Cricut (DXF)</button>
-<span class="printgrp"><button id="printTiles">Print on home printer</button><select id="paper" aria-label="Paper size"><option value="letter">US Letter</option><option value="a4">A4</option></select></span>
+<button id="dlSvg">Download the pattern (SVG)</button>
+<button id="dlDxf">Download for laser or Cricut (DXF)</button>
+<span class="printgrp"><button id="printTiles">Print at home</button><select id="paper" aria-label="Paper size"><option value="letter">US Letter</option><option value="a4">A4</option></select></span>
 <button class="ghost" id="cp">Copy SVG</button>
 </div>
 <div id="patBody"></div>
-<p class="note">Swatch first: thread and leather vary, so punch a test piece and print the 50 mm check square before cutting good hide.</p>
+<p class="note" id="patNote">Swatch first: thread, leather and yarn all vary. Punch a test piece, crochet a 10 cm square, and check the printed 50 mm square before cutting good hide.</p>
 </div></section>
+
 <dialog id="leathers" aria-labelledby="lh"><div class="lin">
-<div class="lhead"><div><h2 id="lh">Leathers up close</h2><p class="tip" id="lsub"></p></div><button id="leathersClose" class="lclose" aria-label="Close">×</button></div>
+<div class="lhead"><div><h2 id="lh">Leathers and stitches up close</h2><p class="tip" id="lsub"></p></div><button id="leathersClose" class="lclose" aria-label="Close">×</button></div>
 <div class="sw" id="lcolors" role="group" aria-label="Colour"></div>
 <div class="lgrid" id="lgrid"></div>
-<p class="tip">Each sample is a piece about 8 × 6 cm, with the same grain and shine as the 3D bag. Under it, the cut edge, enlarged.</p>
+<p class="tip">Each sample is a piece about 8 × 6 cm, with the same surface as the 3D bag. Under a leather is its cut edge, enlarged; under a crochet stitch, the chain along its top edge.</p>
 </div></dialog>
 <div id="toast" role="status"></div>
 <script type="module" src="/src/main.js"></script>

@@ -1,9 +1,10 @@
-// Leathers up close: every leather as a lit sample in the chosen colour, with its cut edge and what it is like
-// to work. The samples use the same material as the 3D bag (grain, its relief, where it shines, and the clear
-// coat), under a light that follows the pointer, so leathers can be compared as under a lamp at the bench.
+// Leathers and stitches up close: every leather and crochet stitch as a lit sample in the chosen colour, with its
+// cut edge (or the chain along a crochet fabric's top) and what it is like to work. The samples use the same material
+// as the 3D bag (grain or stitches, their relief, where they shine, and the clear coat), under a light that follows
+// the pointer, so they can be compared as under a lamp at the bench.
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { LT, LCOL, leatherFacts } from './data.js';
+import { studioEnvironment } from './studio.js';
+import { LT, CR, MAT, isCrochet, paletteOf, nearestColour, colourName, leatherFacts, crochetFacts } from './data.js';
 import { rnd, grainCanvas } from './grain.js';
 import { leatherMaterial, disposeMaterial } from './leather-material.js';
 
@@ -43,38 +44,45 @@ function studio() {
     renderer.outputEncoding = THREE.sRGBEncoding;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.8;
-    const scene = new THREE.Scene(), pm = new THREE.PMREMGenerator(renderer);
-    scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
-    pm.dispose();
+    const scene = new THREE.Scene();
+    scene.environment = studioEnvironment(renderer);
     scene.add(new THREE.HemisphereLight(0xfff3e0, 0x3a281c, 0.35));
     const key = new THREE.DirectionalLight(0xfff6ea, 1.1);
     scene.add(key);
     const mesh = new THREE.Mesh(pieceGeometry());
     scene.add(mesh);
-    S = { renderer, scene, key, mesh, cam: new THREE.PerspectiveCamera(26, 1, 1, 100), mats: {}, col: null, w: 0, h: 0 };
+    S = { renderer, scene, key, mesh, cam: new THREE.PerspectiveCamera(26, 1, 1, 100), mats: new Map(), w: 0, h: 0 };
   } catch (e) {
     S = false;
   }
   return S;
 }
 
-// the same material as the bag's leather; kept for the current colour only
+// the same material as the bag's; the last few dozen are kept, so moving the light or going back a colour is quick
 function sampleMat(k, col) {
-  if (S.col !== col) {
-    for (const m of Object.values(S.mats)) disposeMaterial(m);
-    S.mats = {};
-    S.col = col;
+  const key = k + col;
+  if (!S.mats.has(key)) {
+    if (S.mats.size >= 36) {
+      for (const m of S.mats.values()) disposeMaterial(m);
+      S.mats.clear();
+    }
+    S.mats.set(key, leatherMaterial(k, col, THREE.DoubleSide));
   }
-  return S.mats[k] || (S.mats[k] = leatherMaterial(k, col, THREE.DoubleSide));
+  return S.mats.get(key);
 }
+// The colour to show material k in, when the chosen colour col is of leather (yarn false) or of yarn (true):
+// col itself for the same kind, and the nearest colour of its own palette for the other.
+const colourFor = (k, col, yarn) => (isCrochet(k) === yarn ? col : nearestColour(paletteOf(k), col));
 
-// draw leather k in colour col onto a 2D canvas, lit from a (-1 left … 1 right): the whole piece, or its middle filling the frame
+// draw material k in colour col onto a 2D canvas, lit from a (-1 left … 1 right): the whole piece, or its middle filling the frame
 function paint(canvas, k, col, a, fill) {
   const s = studio();
   if (!s) return false;
   const { width: w, height: h } = canvas;
   if (s.w !== w || s.h !== h) { s.renderer.setSize(w, h, false); s.w = w; s.h = h; }
-  const cam = s.cam, vh = fill ? Math.min(H * 0.55, (W * 0.55) / (w / h)) : Math.max(H * 1.08, (W * 1.08) / (w / h));
+  // filling the frame, a leather shows about 4 cm of its grain; stitches are far bigger, so crochet shows nearly the whole piece
+  const f = isCrochet(k) ? 0.92 : 0.55;
+  const cam = s.cam, vh = fill ? Math.min(H * f, (W * f) / (w / h)) : Math.max(H * 1.08, (W * 1.08) / (w / h));
   cam.aspect = w / h;
   cam.position.set(0, 0, vh / 2 / Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)));
   cam.lookAt(0, 0, 0);
@@ -101,29 +109,38 @@ function fit(c) {
   return true;
 }
 
-// The leather picker's swatches, each leather lit like the samples. They are canvases drawn straight from the
+// The material picker's swatches, each lit like the samples. They are canvases drawn straight from the
 // 3D render (no image files made from it), and are drawn again when their size or the colour changes.
+// col is the chosen colour, yarn whether it is a yarn colour.
 let thumbs = null;
-export function leatherThumbs(el, col) {
+export function leatherThumbs(el, col, yarn) {
   if (!thumbs) {
-    thumbs = { el, col };
+    thumbs = { el };
     new ResizeObserver(drawThumbs).observe(el);
   }
-  thumbs.col = col;
+  Object.assign(thumbs, { col, yarn });
   drawThumbs();
 }
 function drawThumbs() {
   for (const c of thumbs.el.querySelectorAll('canvas')) {
     if (!fit(c)) continue;
-    const k = c.parentElement.dataset.v, key = `${c.width}x${c.height}${thumbs.col}`;
+    const k = c.parentElement.dataset.v, col = colourFor(k, thumbs.col, thumbs.yarn), key = `${c.width}x${c.height}${col}`;
     if (c.dataset.drawn === key) continue;
     c.dataset.drawn = key;
-    if (!paint(c, k, thumbs.col, -0.55, true)) flat(c, k, thumbs.col);
+    if (!paint(c, k, col, -0.55, true)) flat(c, k, col);
   }
 }
 
+// The top edge of a crochet fabric: a chain of Vs, each one stitch.
+function chainSVG(k, col) {
+  const N = 360, w = 30, dark = shade(col, -0.28), light = shade(col, 0.16);
+  let d = '';
+  for (let x = -w; x < N + w; x += w) d += `M${x} 20q${w * 0.5} -13 ${w * 1.05} -2M${x} 20q${w * 0.5} 13 ${w * 1.05} 2`;
+  return `<svg class="ledge" viewBox="0 0 ${N} 40" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path d="${d}" fill="none" stroke="${dark}" stroke-width="11" stroke-linecap="round"/><path d="${d}" fill="none" stroke="${col}" stroke-width="8" stroke-linecap="round"/><path d="${d}" fill="none" stroke="${light}" stroke-width="2" stroke-linecap="round" transform="translate(0 -1.6)"/></svg>`;
+}
 // The cut edge, enlarged: the leather's thickness at 12 px a millimetre and the shape of its grain surface.
 export function edgeSVG(k, col) {
+  if (isCrochet(k)) return chainSVG(k, col);
   const t = LT[k], N = 360, base = 35, top = base - t.thick * 12, R = rnd(17 + k.length * 31), up = new Float32Array(N + 1);
   const bump = (x, w, h, pow = 1) => { for (let i = 0; i <= w; i++) { const j = Math.round(x + i); if (j <= N) up[j] = Math.max(up[j], h * Math.sin((Math.PI * i) / w) ** pow); } };
   if (k === 'pebbled') for (let x = 0; x < N; x += 7 + R() * 2) bump(x, 5 + R() * 4, 1.2 + R() * 1.1);
@@ -154,12 +171,11 @@ let V = null;
 // get() returns the design; chooseLeather(k) and chooseColour(hex) change it; pause(on) stops the bag's own 3D while the samples show
 export function initLeathers({ get, chooseLeather, chooseColour, pause }) {
   const dlg = $('leathers'), grid = $('lgrid'), cols = $('lcolors');
-  V = { dlg, grid, cols, get, col: null, a: -0.6, raf: 0, anim: 0 };
-  grid.innerHTML = Object.entries(LT).map(([k, t]) => {
-    const f = leatherFacts(k);
-    return `<button class="lcard" data-v="${k}" aria-pressed="false"><canvas class="lsample" aria-hidden="true"></canvas><span class="ledgew"></span><span class="lname">${esc(t.n)}</span><span class="llook">${esc(t.look)}</span><span class="lfacts">${[f.finish, f.shape, f.edges, f.thick, f.extra, f.skin].filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</span><span class="lfeel">${esc(t.feel)}</span></button>`;
-  }).join('');
-  cols.innerHTML = LCOL.map(([n, c]) => `<button style="background:${c}" aria-label="${n}" title="${n}" data-c="${c}"></button>`).join('');
+  V = { dlg, grid, cols, get, key: null, a: -0.6, raf: 0, anim: 0 };
+  const card = (k, facts) => `<button class="lcard" data-v="${k}" aria-pressed="false"><canvas class="lsample" aria-hidden="true"></canvas><span class="ledgew"></span><span class="lname">${esc(MAT[k].n)}</span><span class="llook">${esc(MAT[k].look)}</span><span class="lfacts">${facts.filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</span><span class="lfeel">${esc(MAT[k].feel)}</span></button>`;
+  const leather = (k) => { const f = leatherFacts(k); return card(k, [f.finish, f.shape, f.edges, f.thick, f.extra, f.skin]); };
+  const stitch = (k) => { const f = crochetFacts(k); return card(k, [f.yarn, f.hook, f.gauge, f.thick, f.use]); };
+  grid.innerHTML = `<h3>Leathers</h3>${Object.keys(LT).map(leather).join('')}<h3>Crochet stitches</h3>${Object.keys(CR).map(stitch).join('')}`;
   grid.onclick = (e) => { const b = e.target.closest('.lcard'); if (b) chooseLeather(b.dataset.v); };
   cols.onclick = (e) => { const b = e.target.closest('button'); if (b) chooseColour(b.dataset.c); };
   // the light follows the pointer across a sample; on a touch screen, slide sideways along one
@@ -198,23 +214,29 @@ function sweep() {
   };
   V.anim = requestAnimationFrame(step);
 }
+const cards = () => V.grid.querySelectorAll('.lcard');
 function draw() {
-  const col = V.get().lcol;
-  for (const card of V.grid.children) {
-    const c = card.firstElementChild;
-    if (fit(c) && !paint(c, card.dataset.v, col, V.a, false)) flat(c, card.dataset.v, col);
+  const { ltype, lcol } = V.get(), yarn = isCrochet(ltype);
+  for (const card of cards()) {
+    const c = card.firstElementChild, k = card.dataset.v, col = colourFor(k, lcol, yarn);
+    if (fit(c) && !paint(c, k, col, V.a, false)) flat(c, k, col);
   }
 }
 // keep the open dialog in step with the design: the chosen leather and colour
 export function syncLeathers(st) {
   if (!V || !V.dlg.open) return;
-  for (const b of V.grid.children) b.setAttribute('aria-pressed', b.dataset.v === st.ltype);
+  const yarn = isCrochet(st.ltype), kind = yarn ? 'yarn' : 'leather', name = colourName(st.lcol);
+  // the colours on offer are those of the chosen material: dyed leather, or yarn
+  if (V.cols.dataset.key !== kind) {
+    V.cols.dataset.key = kind;
+    V.cols.innerHTML = paletteOf(st.ltype).map(([n, c]) => `<button style="background:${c}" aria-label="${n}" title="${n}" data-c="${c}"></button>`).join('');
+  }
+  for (const b of cards()) b.setAttribute('aria-pressed', b.dataset.v === st.ltype);
   for (const b of V.cols.children) b.setAttribute('aria-pressed', b.dataset.c === st.lcol);
-  const name = (LCOL.find(([, c]) => c === st.lcol) || ['your colour'])[0];
-  $('lsub').textContent = `In ${name}. Move across a sample to move the light, and choose one to use it on your bag.`;
-  if (V.col !== st.lcol) {
-    V.col = st.lcol;
-    for (const b of V.grid.children) b.children[1].innerHTML = edgeSVG(b.dataset.v, st.lcol);
+  $('lsub').textContent = `In ${name === 'Custom' ? 'your colour' : name.toLowerCase()}${yarn ? ' yarn' : ''}, with ${yarn ? 'the leathers' : 'the crochet stitches'} in the nearest ${yarn ? 'leather' : 'yarn'} colour. Move across a sample to move the light, and choose one to use it on your bag.`;
+  if (V.key !== kind + st.lcol) {
+    V.key = kind + st.lcol;
+    for (const b of cards()) b.children[1].innerHTML = edgeSVG(b.dataset.v, colourFor(b.dataset.v, st.lcol, yarn));
     draw();
   }
 }

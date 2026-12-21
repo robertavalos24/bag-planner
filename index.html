@@ -3,128 +3,173 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hook &amp; Chain Bag Planner: design a leather bag and print its pattern</title>
-<meta name="description" content="Shape a saddle-stitched leather bag in 3D, in calfskin, suede or genuine exotic skins, mix its leathers and colours, and print a full-size cutting pattern with every stitch hole marked. Free, in your browser, and it works offline.">
-<meta name="theme-color" content="#2a1b12">
+<title>Hook &amp; Chain Bag Planner: plan a bag in leather, crochet or both</title>
+<meta name="description" content="Plan a bag in 3D in leather, crochet or both. Start from twenty-one ready-made ideas, open the bag to see inside, and print a full-size pattern with every stitch hole marked and every crochet row counted. Free, in your browser, and it works offline.">
+<meta name="theme-color" content="#FAF8F5">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-title" content="Bag Planner">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=Playfair+Display:wght@600;700&family=Cinzel:wght@700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,600;1,400&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/src/home.css">
 </head>
 <body>
 <a class="skip" href="#main">Skip to the page</a>
 <header class="top">
-  <a class="mark" href="./">Hook &amp; Chain</a>
+  <a class="brand" href="./"><img src="./src/home/wordmark.webp" alt="Hook &amp; Chain" width="302" height="112"></a>
   <nav aria-label="On this page">
-    <a href="#styles">Styles</a><a href="#mixed">Mixed leathers</a><a href="#leathers">Leathers</a><a href="#pattern">The pattern</a><a href="#install">Install</a>
+    <a href="#lookbook">Lookbook</a><a href="#shapes">Shapes</a><a href="#materials">Materials</a><a href="#inside">Inside</a><a href="#pattern">The pattern</a><a href="#install">Install</a>
   </nav>
-  <a class="btn brass slim" href="planner.html">Open the planner</a>
+  <a class="btn slim" href="planner.html">Open the planner</a>
 </header>
 
 <main id="main">
 <section class="hero">
   <div class="hero-copy">
-    <h1>Design the bag in 3D. Print the pattern it needs.</h1>
-    <p class="lede">Shape a saddle-stitched leather bag, choose its leathers, and print a full-size cutting pattern with every stitch hole marked, so both sides of each seam line up hole for hole.</p>
+    <h1>Plan a bag in leather, crochet or both</h1>
+    <p class="lede">Shape it in 3D, open it to choose the lining, and take away a full-size pattern: every stitch hole marked for the leather, every stitch and row counted for the crochet.</p>
     <div class="actions">
-      <a class="btn brass" href="planner.html">Open the planner</a>
+      <a class="btn" href="planner.html">Open the planner</a>
       <button class="btn line install-btn" type="button" hidden>Install the app</button>
     </div>
     <p class="aside">Free, in your browser. Once opened, it works without a connection.</p>
   </div>
   <figure class="hero-art">
-    <img class="hero-sheet" src="./src/home/pattern.svg" alt="" width="700" height="590">
-    <img class="hero-bag" src="./src/home/hero.jpg" alt="A top-handle flap bag in gold tan pebbled calfskin with a black gusset and black box calf handle, drawn by the planner" width="640" height="800">
-    <figcaption>A 26 cm top-handle flap bag in the planner, with its pattern underneath.</figcaption>
+    <img class="hero-bag" src="./src/home/hero.jpg" alt="A two-handle flap bag in peacock rib crochet, with a black leather flap, back and handles and a gold twist lock" width="880" height="1100">
+    <img class="hero-open" src="./src/home/hero-open.jpg" alt="The same bag open, seen from above, with the flap lifted and a label stitched inside the back" width="520" height="650">
+    <figcaption><a href="planner.html#mix=19">Peacock doctor bag</a>, closed and open: rib crochet in T-shirt yarn with a black leather back, flap and handles.</figcaption>
   </figure>
 </section>
 
-<div class="seam" aria-hidden="true"></div>
+<div class="chain" aria-hidden="true"></div>
 
-<section id="styles" class="styles-band">
+<section id="lookbook" class="band">
   <div class="intro">
-    <h2>Seven bags to start from</h2>
-    <p>Pick one to open it in the planner. Then change any size by dragging the bag or with the sliders, round its corners, and add a clasp, chain or logo.</p>
+    <h2>The lookbook</h2>
+    <p>Twenty-one bags to start from. Choose one and it opens in the planner in 3D, ready for you to change its size, swap any part’s leather or stitch, and add a lock, a lining or your logo.</p>
   </div>
-  <ul class="styles">
-    <li><a href="planner.html#style=tophandle"><img src="./src/home/tophandle.jpg" alt="" width="560" height="700" loading="lazy"><b>Top-handle flap</b><span>A structured bag with a flap and one rolled handle</span></a></li>
-    <li><a href="planner.html#style=twohandle"><img src="./src/home/twohandle.jpg" alt="" width="560" height="700" loading="lazy"><b>Two-handle flap</b><span>Two rolled handles over a deep flap</span></a></li>
-    <li><a href="planner.html#style=crossbody"><img src="./src/home/crossbody.jpg" alt="" width="560" height="700" loading="lazy"><b>Crossbody</b><span>A flap bag on a long leather strap or chain</span></a></li>
-    <li><a href="planner.html#style=tote"><img src="./src/home/tote.jpg" alt="" width="560" height="700" loading="lazy"><b>Tote</b><span>An open top with two handles and a gusset</span></a></li>
-    <li><a href="planner.html#style=box"><img src="./src/home/box.jpg" alt="" width="560" height="700" loading="lazy"><b>Box bag</b><span>Separate sides and base for square corners</span></a></li>
-    <li><a href="planner.html#style=bucket"><img src="./src/home/bucket.jpg" alt="" width="560" height="700" loading="lazy"><b>Bucket</b><span>A round base with a tapered wall, unrolled flat for you</span></a></li>
-    <li><a href="planner.html#style=pouch"><img src="./src/home/pouch.jpg" alt="" width="560" height="700" loading="lazy"><b>Pouch</b><span>A zipped pouch from two panels</span></a></li>
+  <div class="group">
+    <h3>Leather with leather</h3>
+    <p>The body, gusset, flap and handles can each have their own leather and colour.</p>
+  </div>
+  <ul class="looks">
+      <li><a href="planner.html#mix=0"><img src="./src/home/mix0.jpg" alt="" width="420" height="525" loading="lazy"><b>Classic two-tone</b><span>Gold tan body, black gusset and handles</span></a></li>
+      <li><a href="planner.html#mix=1"><img src="./src/home/mix1.jpg" alt="" width="420" height="525" loading="lazy"><b>Croc flap</b><span>Black pebbled body with a glossy croc flap</span></a></li>
+      <li><a href="planner.html#mix=2"><img src="./src/home/mix2.jpg" alt="" width="420" height="525" loading="lazy"><b>Heritage</b><span>Natural veg-tan with chestnut trim</span></a></li>
+      <li><a href="planner.html#mix=3"><img src="./src/home/mix3.jpg" alt="" width="420" height="525" loading="lazy"><b>Soft suede</b><span>Taupe suede on a smooth chestnut base, with a chestnut strap</span></a></li>
+      <li><a href="planner.html#mix=4"><img src="./src/home/mix4.jpg" alt="" width="420" height="525" loading="lazy"><b>Colour block</b><span>Navy body, chalk gusset, oxblood flap and handles</span></a></li>
+      <li><a href="planner.html#mix=5"><img src="./src/home/mix5.jpg" alt="" width="420" height="525" loading="lazy"><b>Python flap</b><span>Black box calf with a natural python flap</span></a></li>
+      <li><a href="planner.html#mix=6"><img src="./src/home/mix6.jpg" alt="" width="420" height="525" loading="lazy"><b>Tone on tone</b><span>Oxblood in three textures: pebbled body, croc flap, glazed handles</span></a></li>
+      <li><a href="planner.html#mix=7"><img src="./src/home/mix7.jpg" alt="" width="420" height="525" loading="lazy"><b>Alligator trim</b><span>Chalk calfskin with a chestnut alligator flap and handles</span></a></li>
+      <li><a href="planner.html#mix=8"><img src="./src/home/mix8.jpg" alt="" width="420" height="525" loading="lazy"><b>Forest and natural</b><span>Forest green panels in a natural veg-tan frame</span></a></li>
+      <li><a href="planner.html#mix=9"><img src="./src/home/mix9.jpg" alt="" width="420" height="525" loading="lazy"><b>Lizard handles</b><span>Taupe pebbled calf with glazed chestnut lizard handles</span></a></li>
+      <li><a href="planner.html#mix=10"><img src="./src/home/mix10.jpg" alt="" width="420" height="525" loading="lazy"><b>Ostrich flap</b><span>Navy calf under a gold tan ostrich flap and strap</span></a></li>
+      <li><a href="planner.html#mix=11"><img src="./src/home/mix11.jpg" alt="" width="420" height="525" loading="lazy"><b>Pop gusset</b><span>A black tote with an orange gusset that shows as it moves</span></a></li>
+  </ul>
+  <div class="group">
+    <h3>Leather with crochet</h3>
+    <p>Hook &amp; Chain’s own craft: parts worked in T-shirt yarn and sewn to the leather through its punched holes. The pattern counts the stitches and rows, and the cones of yarn to buy.</p>
+  </div>
+  <ul class="looks three">
+      <li><a href="planner.html#mix=12"><img src="./src/home/mix12.jpg" alt="" width="600" height="750" loading="lazy"><b>Signature rib tote</b><span>Beige braided-rib crochet with chestnut leather handles</span></a></li>
+      <li><a href="planner.html#mix=13"><img src="./src/home/mix13.jpg" alt="" width="600" height="750" loading="lazy"><b>Leather-base bucket</b><span>Coffee single crochet on a natural leather base, with a leather strap</span></a></li>
+      <li><a href="planner.html#mix=14"><img src="./src/home/mix14.jpg" alt="" width="600" height="750" loading="lazy"><b>Framed crochet</b><span>White rib panels in a black leather frame, with leather handles</span></a></li>
+      <li><a href="planner.html#mix=15"><img src="./src/home/mix15.jpg" alt="" width="600" height="750" loading="lazy"><b>Leather flap</b><span>Denim blue crochet front and gusset; chestnut leather back, flap and strap</span></a></li>
+      <li><a href="planner.html#mix=16"><img src="./src/home/mix16.jpg" alt="" width="600" height="750" loading="lazy"><b>Crochet flap</b><span>Black box calf under a beige braided-rib back and flap</span></a></li>
+      <li><a href="planner.html#mix=17"><img src="./src/home/mix17.jpg" alt="" width="600" height="750" loading="lazy"><b>Wrapped handles</b><span>A gold tan leather tote with navy crochet handles</span></a></li>
+      <li><a href="planner.html#mix=18"><img src="./src/home/mix18.jpg" alt="" width="600" height="750" loading="lazy"><b>Python and crochet</b><span>White rib crochet under a natural python flap, on a chestnut strap</span></a></li>
+      <li><a href="planner.html#mix=19"><img src="./src/home/mix19.jpg" alt="" width="600" height="750" loading="lazy"><b>Peacock doctor bag</b><span>Greenish-blue rib crochet with a black leather back, flap and handles</span></a></li>
+      <li><a href="planner.html#mix=20"><img src="./src/home/mix20.jpg" alt="" width="600" height="750" loading="lazy"><b>Bobble tote</b><span>Golden yellow bobbles with chestnut leather handles</span></a></li>
   </ul>
 </section>
 
-<section id="mixed" class="mixed">
-  <div class="mixed-copy">
-    <h2>Mix leathers on one bag</h2>
-    <p>Give the body, gusset, flap and handles their own leather and colour. The pattern names the leather on every piece and tells you how much of each to buy.</p>
-    <ul class="mixes">
-      <li><a href="planner.html#mix=0"><img src="./src/home/mix0.jpg" alt="" width="200" height="250" loading="lazy"><span><b>Classic two-tone</b>Gold tan body, black gusset and handles</span></a></li>
-      <li><a href="planner.html#mix=1"><img src="./src/home/mix1.jpg" alt="" width="200" height="250" loading="lazy"><span><b>Croc flap</b>Black pebbled body with a glossy croc flap</span></a></li>
-      <li><a href="planner.html#mix=2"><img src="./src/home/mix2.jpg" alt="" width="200" height="250" loading="lazy"><span><b>Heritage</b>Natural veg-tan with chestnut trim</span></a></li>
-      <li><a href="planner.html#mix=3"><img src="./src/home/mix3.jpg" alt="" width="200" height="250" loading="lazy"><span><b>Soft suede</b>Taupe suede, smooth chestnut gusset and straps</span></a></li>
-      <li><a href="planner.html#mix=4"><img src="./src/home/mix4.jpg" alt="" width="200" height="250" loading="lazy"><span><b>Colour block</b>Navy body, chalk gusset, oxblood flap and handles</span></a></li>
-      <li><a href="planner.html#mix=5"><img src="./src/home/mix5.jpg" alt="" width="200" height="250" loading="lazy"><span><b>Python flap</b>Black box calf with a natural python flap</span></a></li>
-    </ul>
+<section id="shapes" class="band linen">
+  <div class="intro">
+    <h2>Seven shapes to start from</h2>
+    <p>Pick one, then drag the bag or use the sliders to change any size, taper the top or round the corners.</p>
   </div>
-  <figure class="mixed-art">
-    <img src="./src/home/mix5.jpg" alt="A top-handle flap bag in black box calf with a flap in natural python" width="640" height="800" loading="lazy">
-  </figure>
+  <ul class="shapes">
+      <li><a href="planner.html#style=tophandle"><img src="./src/home/tophandle.jpg" alt="" width="420" height="525" loading="lazy"><b>Top-handle flap</b><span>A structured bag with a flap and one rolled handle</span></a></li>
+      <li><a href="planner.html#style=twohandle"><img src="./src/home/twohandle.jpg" alt="" width="420" height="525" loading="lazy"><b>Two-handle flap</b><span>Two rolled handles over a deep flap</span></a></li>
+      <li><a href="planner.html#style=crossbody"><img src="./src/home/crossbody.jpg" alt="" width="420" height="525" loading="lazy"><b>Crossbody</b><span>A flap bag on a long strap or a chain</span></a></li>
+      <li><a href="planner.html#style=tote"><img src="./src/home/tote.jpg" alt="" width="420" height="525" loading="lazy"><b>Tote</b><span>An open top, two handles and a gusset</span></a></li>
+      <li><a href="planner.html#style=box"><img src="./src/home/box.jpg" alt="" width="420" height="525" loading="lazy"><b>Box bag</b><span>Separate sides and base for square corners</span></a></li>
+      <li><a href="planner.html#style=bucket"><img src="./src/home/bucket.jpg" alt="" width="420" height="525" loading="lazy"><b>Bucket</b><span>A round base under a tapered wall</span></a></li>
+      <li><a href="planner.html#style=pouch"><img src="./src/home/pouch.jpg" alt="" width="420" height="525" loading="lazy"><b>Pouch</b><span>Two panels and a zip</span></a></li>
+  </ul>
 </section>
 
-<section id="leathers" class="leathers-band">
+<section id="materials" class="band">
   <div class="intro">
-    <h2>Twelve leathers, lit the way they look</h2>
-    <p>Each has its own grain, shine and usual thickness, and the planner gives you tips for working it. In the planner, open <em>See all twelve leathers up close</em> and move the light across them in any colour.</p>
+    <h2>Twelve leathers and three crochet stitches</h2>
+    <p>Each is lit the way it looks, with its own grain or stitch, shine and thickness, and the planner gives you tips for working it. In the planner, open <em>See every leather and stitch up close</em> and move the light across them in any colour.</p>
   </div>
-  <ul class="leathers">
-    <li><img src="./src/home/leather-pebbled.jpg" alt="" width="480" height="360" loading="lazy"><b>Pebbled calfskin</b><span>Soft and matte, with an irregular raised grain</span></li>
-    <li><img src="./src/home/leather-fine.jpg" alt="" width="480" height="360" loading="lazy"><b>Fine-grain embossed calfskin</b><span>A tight cross-hatched emboss with a light sheen</span></li>
-    <li><img src="./src/home/leather-tumbled.jpg" alt="" width="480" height="360" loading="lazy"><b>Tumbled bull calf</b><span>A large, flat, slouchy pebble</span></li>
-    <li><img src="./src/home/leather-box.jpg" alt="" width="480" height="360" loading="lazy"><b>Box calf</b><span>Smooth and glazed to a high shine</span></li>
-    <li><img src="./src/home/leather-vegtan.jpg" alt="" width="480" height="360" loading="lazy"><b>Smooth vegetable-tanned</b><span>A satin finish that darkens to a patina</span></li>
-    <li><img src="./src/home/leather-croc.jpg" alt="" width="480" height="360" loading="lazy"><b>Croc-embossed calfskin</b><span>A glossy embossed belly-scale pattern</span></li>
-    <li><img src="./src/home/leather-ostrich.jpg" alt="" width="480" height="360" loading="lazy"><b>Ostrich-embossed calfskin</b><span>Raised quill bumps on a fine grain</span></li>
-    <li><img src="./src/home/leather-suede.jpg" alt="" width="480" height="360" loading="lazy"><b>Suede</b><span>A velvety, matte nap</span></li>
+  <div class="group">
+    <h3>Calfskin and suede</h3>
+  </div>
+  <ul class="samples">
+      <li><img src="./src/home/leather-pebbled.jpg" alt="" width="480" height="360" loading="lazy"><b>Pebbled calfskin</b><span>Soft and matte, with an irregular raised grain</span></li>
+      <li><img src="./src/home/leather-fine.jpg" alt="" width="480" height="360" loading="lazy"><b>Fine-grain embossed calfskin</b><span>A tight cross-hatched emboss with a light sheen</span></li>
+      <li><img src="./src/home/leather-tumbled.jpg" alt="" width="480" height="360" loading="lazy"><b>Tumbled bull calf</b><span>A large, flat, slouchy pebble</span></li>
+      <li><img src="./src/home/leather-box.jpg" alt="" width="480" height="360" loading="lazy"><b>Box calf</b><span>Smooth and glazed to a high shine</span></li>
+      <li><img src="./src/home/leather-vegtan.jpg" alt="" width="480" height="360" loading="lazy"><b>Smooth vegetable-tanned</b><span>A satin finish that darkens to a patina</span></li>
+      <li><img src="./src/home/leather-croc.jpg" alt="" width="480" height="360" loading="lazy"><b>Croc-embossed calfskin</b><span>A glossy embossed belly-scale pattern</span></li>
+      <li><img src="./src/home/leather-ostrich.jpg" alt="" width="480" height="360" loading="lazy"><b>Ostrich-embossed calfskin</b><span>Raised quill bumps on a fine grain</span></li>
+      <li><img src="./src/home/leather-suede.jpg" alt="" width="480" height="360" loading="lazy"><b>Suede</b><span>A velvety, matte nap</span></li>
   </ul>
-  <div class="leathers-sub">
-    <h3>Genuine exotics, bought by the skin</h3>
+  <div class="group">
+    <h3>Exotic skins, bought by the skin</h3>
     <p>A skin is only so big. The planner counts how many skins your bag needs and checks that every piece fits on one.</p>
   </div>
-  <ul class="leathers">
-    <li><img src="./src/home/leather-python.jpg" alt="" width="480" height="360" loading="lazy"><b>Python</b><span>Overlapping diamond scales with faint natural markings</span><span class="skin">A skin is about 35 × 300 cm</span></li>
-    <li><img src="./src/home/leather-lizard.jpg" alt="" width="480" height="360" loading="lazy"><b>Lizard</b><span>Small glazed tiles in offset rows</span><span class="skin">A skin is about 22 × 50 cm</span></li>
-    <li><img src="./src/home/leather-stingray.jpg" alt="" width="480" height="360" loading="lazy"><b>Stingray (shagreen)</b><span>Hard, glassy beads packed tight</span><span class="skin">A skin is about 20 × 25 cm</span></li>
-    <li><img src="./src/home/leather-gator.jpg" alt="" width="480" height="360" loading="lazy"><b>Alligator</b><span>Glossy belly scales, widest down the middle</span><span class="skin">A skin is about 38 × 90 cm</span></li>
+  <ul class="samples">
+      <li><img src="./src/home/leather-python.jpg" alt="" width="480" height="360" loading="lazy"><b>Python</b><span>Overlapping diamond scales that keep their natural markings</span><span class="fact">A skin is about 35 × 300 cm</span></li>
+      <li><img src="./src/home/leather-lizard.jpg" alt="" width="480" height="360" loading="lazy"><b>Lizard</b><span>Small glazed tiles in offset rows</span><span class="fact">A skin is about 22 × 50 cm</span></li>
+      <li><img src="./src/home/leather-stingray.jpg" alt="" width="480" height="360" loading="lazy"><b>Stingray (shagreen)</b><span>Hard, glassy beads packed tight</span><span class="fact">A skin is about 20 × 25 cm</span></li>
+      <li><img src="./src/home/leather-gator.jpg" alt="" width="480" height="360" loading="lazy"><b>Alligator</b><span>Glossy belly scales, widest down the middle</span><span class="fact">A skin is about 38 × 90 cm</span></li>
+  </ul>
+  <div class="group">
+    <h3>Crochet in T-shirt yarn</h3>
+    <p>Nineteen yarn colours. The pattern gives each piece’s stitches and rows for a medium T-shirt yarn, and asks you to crochet a swatch first, because yarn varies from cone to cone.</p>
+  </div>
+  <ul class="samples three">
+      <li><img src="./src/home/leather-rib.jpg" alt="" width="480" height="360" loading="lazy"><b>Braided rib crochet</b><span>Upright braided ribs, firm enough to stand on its own</span><span class="fact">9 stitches × 8 rows to 10 cm</span></li>
+      <li><img src="./src/home/leather-single.jpg" alt="" width="480" height="360" loading="lazy"><b>Single crochet</b><span>Tight, even rows: the plain, dense stitch</span><span class="fact">8 stitches × 9 rows to 10 cm</span></li>
+      <li><img src="./src/home/leather-bobble.jpg" alt="" width="480" height="360" loading="lazy"><b>Bobble stitch</b><span>Rows of plump bobbles on a plain ground</span><span class="fact">8 stitches × 8 rows to 10 cm</span></li>
   </ul>
 </section>
 
-<section id="pattern" class="pattern-band">
-  <div class="pattern-copy">
-    <h2>A pattern you can cut from</h2>
-    <p>Every piece is drawn at full size from the bag you designed. The holes on a gusset are spaced from the same stitch line as the panel it joins, so they match one for one, with a hole on every corner.</p>
-    <dl class="legend">
-      <div><dt><svg viewBox="0 0 60 12" aria-hidden="true"><path d="M2 6H58" stroke="#261a12" stroke-width="2"/></svg>Solid line</dt><dd>Cut here</dd></div>
-      <div><dt><svg viewBox="0 0 60 12" aria-hidden="true"><path d="M2 6H58" stroke="#1f9e8f" stroke-width="2" stroke-dasharray="5 3"/></svg>Teal dashes</dt><dd>The stitch line</dd></div>
-      <div><dt><svg viewBox="0 0 60 12" aria-hidden="true"><path d="M6 9l3-6M18 9l3-6M30 9l3-6M42 9l3-6M54 9l3-6" stroke="#261a12" stroke-width="1.6"/></svg>Slanted marks</dt><dd>Stitching holes, spaced for your pricking iron</dd></div>
-      <div><dt><svg viewBox="0 0 60 12" aria-hidden="true"><path d="M2 6H58" stroke="#c0613f" stroke-width="2" stroke-dasharray="9 4"/></svg>Orange dashes</dt><dd>Fold here</dd></div>
-    </dl>
-    <p>Print it tiled on Letter or A4 with blank pages left out, save it as a full-size SVG, or send a DXF in millimetres to a laser cutter or Cricut. You also get the cut list, the leather to buy, the thread length and the hardware.</p>
+<section id="inside" class="band linen">
+  <div class="split">
+    <figure class="plate"><img src="./src/home/inside.jpg" alt="A gold tan top-handle bag standing open, with a canvas lining, a zip pocket and a leather label inside the back" width="800" height="1000" loading="lazy"></figure>
+    <div class="copy">
+      <h2>Open it and look inside</h2>
+      <p>Press <em>Open bag</em> and the flap lifts, a pouch unzips or a tote’s handles fall away, and the view turns to look down into the bag.</p>
+      <p>Choose a pigskin, canvas or microsuede lining and a slip or zip pocket, and see them in place under the Hook &amp; Chain label. The lining and pocket join the cut list.</p>
+      <a class="btn line" href="planner.html#tab=inside">Open a bag</a>
+    </div>
   </div>
-  <figure class="pattern-art">
-    <img src="./src/home/pattern.svg" alt="The pattern for the bag at the top of the page: front, back and flap, gusset and handle pieces with stitch lines, holes and fold lines" width="700" height="590" loading="lazy">
-  </figure>
 </section>
 
-<div class="seam" aria-hidden="true"></div>
+<section id="pattern" class="band">
+  <div class="split rev">
+    <div class="copy">
+      <h2>A pattern to cut and crochet from</h2>
+      <p>Every leather piece is drawn at full size from the bag you designed. The holes on a gusset are spaced from the same stitch line as the panel it joins, so they match one for one, with a hole on every corner.</p>
+      <dl class="legend">
+        <div><dt><svg viewBox="0 0 60 12" aria-hidden="true"><path d="M2 6H58" stroke="#1C1917" stroke-width="2"/></svg>Solid line</dt><dd>Cut here</dd></div>
+        <div><dt><svg viewBox="0 0 60 12" aria-hidden="true"><path d="M2 6H58" stroke="#008080" stroke-width="2" stroke-dasharray="5 3"/></svg>Teal dashes</dt><dd>The stitch line</dd></div>
+        <div><dt><svg viewBox="0 0 60 12" aria-hidden="true"><path d="M6 9l3-6M18 9l3-6M30 9l3-6M42 9l3-6M54 9l3-6" stroke="#1C1917" stroke-width="1.6"/></svg>Slanted marks</dt><dd>Stitching holes, spaced for your pricking iron</dd></div>
+        <div><dt><svg viewBox="0 0 60 12" aria-hidden="true"><path d="M2 6H58" stroke="#c0613f" stroke-width="2" stroke-dasharray="9 4"/></svg>Orange dashes</dt><dd>Fold here</dd></div>
+        <div><dt><svg viewBox="0 0 60 12" aria-hidden="true"><path d="M3 6H58" stroke="#1C1917" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="0.1 5.4"/></svg>Dotted outline</dt><dd>Crochet to this size, with the stitches and rows given</dd></div>
+      </dl>
+      <p>Print it tiled on Letter or A4 with blank pages left out, save it as a full-size SVG, or send a DXF in millimetres to a laser cutter or Cricut. You also get the cut and crochet list, the leather and yarn to buy, the thread length and the hardware.</p>
+    </div>
+    <figure class="sheet"><img src="./src/home/pattern.svg" alt="The pattern for the bag at the top of the page: leather back and flap and handle pieces with stitch lines, holes and fold lines, and dotted outlines for the crochet front and gusset" width="737" height="702" loading="lazy"></figure>
+  </div>
+</section>
 
-<section id="install" class="install-band">
+<section id="install" class="band linen">
   <div class="intro">
     <h2>Keep it on your phone or computer</h2>
     <p>Install the planner like an app. It gets its own icon and window, opens without a connection in the workshop, and updates itself when you are back online.</p>
@@ -136,15 +181,16 @@
     <li><b>iPhone or iPad</b>In Safari, tap the Share button, then <em>Add to Home Screen</em>.</li>
   </ul>
   <div class="actions">
-    <a class="btn brass" href="planner.html">Open the planner</a>
+    <a class="btn" href="planner.html">Open the planner</a>
     <button class="btn line install-btn" type="button" hidden>Install the app</button>
   </div>
 </section>
 </main>
 
+<div class="chain" aria-hidden="true"></div>
 <footer class="foot">
-  <span class="mark">Hook &amp; Chain</span>
-  <p>A planner for saddle-stitched leather bags. Your designs stay in your browser; save one to a file to keep it or move it to another device.</p>
+  <img src="./src/home/wordmark.webp" alt="Hook &amp; Chain" width="302" height="112" loading="lazy">
+  <p>A planner for hand-stitched leather and crochet bags. Your designs stay in your browser; save one to a file to keep it or move it to another device.</p>
   <a href="planner.html">Open the planner</a>
 </footer>
 <div id="toast" role="status"></div>

@@ -91,6 +91,24 @@ export function panelGeometry(poly, { z = 0, dir = 1, puff = 0, nx = 36, ny = 28
   }
   return mesh(pos, uv, idx);
 }
+// A patch lying on any surface: the closed outline poly (in x, y) filled with a grid, each point placed by
+// at(x, y), which returns [x, y, z]. It faces +z where at() leaves x and y as they are. Its uv is x and y in cm.
+export function patchGeometry(poly, at, nx = 12, ny = 8) {
+  const rows = rowsFor(poly, ny), pos = [], uv = [], idx = [], w = nx + 1;
+  for (const y of rows) {
+    const [lo, hi] = spanAt(poly, y);
+    for (let i = 0; i <= nx; i++) {
+      const x = lo + ((hi - lo) * i) / nx;
+      pos.push(...at(x, y));
+      uv.push(x, y);
+    }
+  }
+  for (let j = 0; j < rows.length - 1; j++) for (let i = 0; i < nx; i++) {
+    const a = j * w + i, c = a + w + 1;
+    idx.push(a, a + 1, c, a, c, a + w);
+  }
+  return mesh(pos, uv, idx);
+}
 // Along an open path that runs anticlockwise round the bag (the U from top left, down, across the base and up),
 // each point's distance along it and the direction straight out of the bag.
 export function pathFrame(path) {
@@ -112,14 +130,17 @@ export function gussetBow(frame, puff) {
   };
 }
 // The gusset: a strip along the path from z = -D/2 to D/2, bowed out by up to puff, facing out of the bag.
-// Its uv runs along the path from the middle of the base (in cm) and across its depth.
+// Its uv (in cm) is how far across its depth and how far along the path from the middle of the base, so a
+// grain or stitch runs up both sides of the bag the same way and meets under the base.
 export function gussetGeometry(path, D, { puff = 0, nz = 12 } = {}) {
   const f = pathFrame(path), bow = gussetBow(f, puff), pos = [], uv = [], idx = [], w = nz + 1;
   path.forEach((p, i) => {
     for (let k = 0; k <= nz; k++) {
       const t = k / nz, d = bow(i, t), z = -D / 2 + D * t;
       pos.push(p[0] + f.out[i][0] * d, p[1] + f.out[i][1] * d, z);
-      uv.push(f.acc[i] - f.len / 2, z);
+      // the grain runs up the bag on both sides, as it does on the panels: across the depth, then the
+      // distance from the middle of the base (ribs of crochet and the scales of a skin stand upright)
+      uv.push(z, Math.abs(f.acc[i] - f.len / 2));
     }
   });
   // along the path then across the depth: (along × across) points out of the bag

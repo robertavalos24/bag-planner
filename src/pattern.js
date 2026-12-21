@@ -7,7 +7,12 @@
 // Construction: seams are stitched flush, through two edge margins pressed together.
 // A gusset, side or bucket wall is therefore cut to the length of the panel's stitch
 // line (plus the margin at each end), and punched hole for hole with it.
-import { LT, LCOL, EDGE, LINING, LNAME, hasFlap, chainStyles, leatherOf, isMixed } from './data.js';
+//
+// A part can be crochet instead of leather. Its pieces are then worked to the same finished
+// outline (so many stitches by so many rows, from the stitch's gauge) and take yarn, not hide:
+// they have no holes, no seam allowance and no stiffener. Where crochet meets leather, the
+// leather keeps its holes and the crochet edge is sewn on through them.
+import { MAT, LCOL, YCOL, EDGE, LINING, LNAME, CONE_M, hasFlap, chainStyles, leatherOf, isMixed, isCrochet } from './data.js';
 import { plen, area, roundPoly, offsetPoly, insetRounded, punch, subPath } from './geometry.js';
 import { fitChecks, dRingFor } from './seams.js';
 
@@ -51,6 +56,12 @@ export function logoPlace(st, g) {
   return { pos: 'front', x: 0, y: flap ? Math.min(g.H * 0.45, (g.H - g.F) * 0.5) : g.H * 0.55, w, h };
 }
 
+// true when the logo sits on a crochet part (the flap and the back of a flap bag are its 'flap' part)
+export function logoOnCrochet(st, g) {
+  const pos = logoPlace(st, g).pos, flap = hasFlap(st.style);
+  return isCrochet(leatherOf(st, g.s !== 'bucket' && flap && (pos === 'flap' || pos === 'back') ? 'flap' : 'body').t);
+}
+
 /* ---------- pattern pieces ---------- */
 
 const rect = (w, h) => [[0, 0], [w, 0], [w, h], [0, h]];
@@ -61,15 +72,19 @@ const gapsMm = (runs) => {
 
 // which part of the bag each leather piece belongs to (anything else is body)
 const PIECE_PART = { 'Back + flap': 'flap', Gusset: 'sides', Side: 'sides', Base: 'sides', Welt: 'sides', Strap: 'strap', Handle: 'strap', 'Weaving lace': 'strap' };
-const colourName = (c) => (LCOL.find((x) => x[1].toLowerCase() === c.toLowerCase()) || ['custom colour'])[0];
-export const leatherLabel = (l) => `${LT[l.t].n}, ${colourName(l.c).toLowerCase()}`;
+const colourName = (c) => ([...LCOL, ...YCOL].find((x) => x[1].toLowerCase() === c.toLowerCase()) || ['custom colour'])[0];
+export const leatherLabel = (l) => `${MAT[l.t].n}, ${colourName(l.c).toLowerCase()}`;
 
 export function buildPattern(st) {
   const g = geo(st), { fmt, fmtL, mm } = formats(st.units);
   const e = st.edge / 10, sa = st.sa / 10, pitch = st.pitch / 10, t = st.thick / 10;
   const m = sa > 0 ? 0 : e; // how far the stitch line sits inside the finished outline
   const flap = hasFlap(st.style), chain = hasChain(st);
+  // which parts are crochet, and how thick each part is (crochet has its own thickness)
+  const isC = (part) => isCrochet(leatherOf(st, part).t), tOf = (part) => (isC(part) ? MAT[leatherOf(st, part).t].thick / 10 : t);
+  const backPart = flap ? 'flap' : 'body';
   const P = [], seams = [], hw = []; // hw rows: [name, detail, is it metal]
+  let sewnExtra = 0; // seams whose thread is counted on a crochet piece, which carries none of its own
   const shaped = (props, base, radii = base.map(() => 0)) => ({ ...props, poly: roundPoly(base, radii), stitch: insetRounded(base, radii, m) });
 
   // A strip (gusset, box side or base) whose two long rows join a panel hole for hole.
@@ -88,7 +103,8 @@ export function buildPattern(st) {
   };
 
   let joinLen = 0; // length of the main seam a welt runs along
-  const topRows = { l: 0, h: 0 }; // decorative stitching along the bag's top edge
+  const topRows = { l: 0, h: 0 }; // decorative stitching along the bag's top edge: leather only
+  const topRow = (part, l, h) => { if (!isC(part)) { topRows.l += l; topRows.h += h; } };
   if (g.s === 'bucket') {
     const R1 = g.W / 2, R2 = g.Wt / 2, rs = R1 - m, C = 2 * Math.PI * rs, nBase = Math.max(3, Math.round(C / pitch));
     // base: holes evenly round the stitch circle
@@ -140,11 +156,12 @@ export function buildPattern(st) {
       endLen = Math.abs(rt - rb);
       dims = `cut as an arc, ${fmt(C)} along the bottom stitch line`;
     }
-    P.push({ name: 'Side wall', count: 1, quilt: 1, poly: offsetPoly(S, m), stitch: S, holes: wh, dims, note: 'the back seam is stitched edge to edge, like the base', sewn: topLen + endLen });
-    seams.push({ n: 'Base ↔ side wall', l: C, h: nBase, joined: true, gaps: gapsMm([{ len: C, n: nBase }]) });
-    seams.push({ n: 'Side wall back seam', l: endLen, h: nEnd + 1, joined: true, gaps: gapsMm([{ len: endLen, n: nEnd }]) });
-    topRows.l += topLen;
-    topRows.h += nTop + 1;
+    P.push({ name: 'Side wall', count: 1, quilt: 1, poly: offsetPoly(S, m), stitch: S, holes: wh, dims, note: isC('body') ? '' : 'the back seam is stitched edge to edge, like the base', sewn: topLen + endLen });
+    seams.push({ n: 'Base ↔ side wall', l: C, h: nBase, joined: true, gaps: gapsMm([{ len: C, n: nBase }]), parts: ['sides', 'body'] });
+    // a crochet wall is worked in the round, so it has no back seam
+    if (!isC('body')) seams.push({ n: 'Side wall back seam', l: endLen, h: nEnd + 1, joined: true, gaps: gapsMm([{ len: endLen, n: nEnd }]), parts: ['body', 'body'] });
+    topRow('body', topLen, nTop + 1);
+    if (isC('sides') && !isC('body')) sewnExtra += C;
     joinLen = C;
     P.push({ name: 'Strap', count: 1, base: rect(g.L, g.S), dims: fmt(g.L) + ' × ' + fmt(g.S), spine: 1 });
   } else {
@@ -154,27 +171,29 @@ export function buildPattern(st) {
     front.holes = punch(front.stitch, pitch).holes;
     const U = punch(subPath(front.stitch, A, B), pitch, { closed: false });
     const uLen = U.runs.reduce((a, r) => a + r.len, 0), uGaps = U.runs.reduce((a, r) => a + r.n, 0), loop = plen(front.stitch, true);
-    const uSeam = (n) => ({ n, l: uLen, h: uGaps + 1, joined: true, gaps: gapsMm(U.runs) });
+    // a and b: the parts the seam joins, the panel first (its piece carries the seam's thread)
+    const uSeam = (n, a, b) => {
+      if (isC(a) && !isC(b)) sewnExtra += uLen;
+      return { n, l: uLen, h: uGaps + 1, joined: true, gaps: gapsMm(U.runs), parts: [a, b] };
+    };
     const frontTop = { l: loop - uLen, h: front.holes.length - uGaps + 1 };
     joinLen = uLen;
     P.push(front);
     if (g.s === 'pouch') {
       front.sewn = 2 * loop - uLen; // the two halves share the U seam
-      seams.push(uSeam('Front ↔ back'));
-      topRows.l += 2 * frontTop.l;
-      topRows.h += 2 * frontTop.h;
+      seams.push(uSeam('Front ↔ back', 'body', 'body'));
+      topRow('body', 2 * frontTop.l, 2 * frontTop.h);
     } else {
       front.sewn = front.count * loop;
-      topRows.l += frontTop.l * front.count;
-      topRows.h += frontTop.h * front.count;
+      topRow('body', frontTop.l * front.count, frontTop.h * front.count);
       let backName = 'Back', flapRow = null;
       if (flap) {
         // the back carries on over the top and down the front as the flap;
         // each 90° fold over the gusset takes about one leather thickness of extra length
-        const top = g.H + g.D + g.F + 2 * t;
+        const tf = tOf('flap'), top = g.H + g.D + g.F + 2 * tf;
         const back = shaped({
-          name: 'Back + flap', count: 1, quilt: 1, folds: [g.H + t / 2, g.H + g.D + 1.5 * t], foldW: g.Wt / 2, dims: fmt(g.W) + ' × ' + fmt(top),
-          note: `fold at the dashed lines; includes ${mm(2 * st.thick)} fold allowance; skive folds to half thickness`, topEdge: top,
+          name: 'Back + flap', count: 1, quilt: 1, folds: [g.H + tf / 2, g.H + g.D + 1.5 * tf], foldW: g.Wt / 2, dims: fmt(g.W) + ' × ' + fmt(top),
+          note: isC('flap') ? 'worked in one piece; it folds over the top at the dashed lines' : `fold at the dashed lines; includes ${mm(2 * st.thick)} fold allowance; skive folds to half thickness`, topEdge: top,
         }, [[-g.W / 2, 0], [g.W / 2, 0], [g.Wt / 2, g.H], [g.Wt / 2, top], [-g.Wt / 2, top], [-g.Wt / 2, g.H]], [g.R, g.R, 0, g.flapR, g.flapR, 0]);
         // holes at the front's stitch corners, so the back's U is punched exactly like the front's
         back.holes = punch(back.stitch, pitch, { anchors: [A, B] }).holes;
@@ -182,9 +201,9 @@ export function buildPattern(st) {
         back.sewn = bl;
         P.push(back);
         backName = 'Back + flap';
-        seams.push(uSeam('Front ↔ gusset'), uSeam('Back + flap ↔ gusset'));
-        flapRow = { n: 'Flap edge', l: bl - uLen, h: back.holes.length - uGaps + 1, joined: false };
-      } else seams.push(uSeam('Front ↔ ' + (g.boxPanels ? 'sides + base' : 'gusset')), uSeam(backName + ' ↔ ' + (g.boxPanels ? 'sides + base' : 'gusset')));
+        seams.push(uSeam('Front ↔ gusset', 'body', 'sides'), uSeam('Back + flap ↔ gusset', 'flap', 'sides'));
+        if (!isC('flap')) flapRow = { n: 'Flap edge', l: bl - uLen, h: back.holes.length - uGaps + 1, joined: false };
+      } else seams.push(uSeam('Front ↔ ' + (g.boxPanels ? 'sides + base' : 'gusset'), 'body', 'sides'), uSeam(backName + ' ↔ ' + (g.boxPanels ? 'sides + base' : 'gusset'), 'body', 'sides'));
       if (g.boxPanels) {
         // square box: sides and base take the runs between the front's corners
         const side = strip({ name: 'Side', count: 2 }, g.D, [U.runs[0]]), base = strip({ name: 'Base', count: 1 }, g.D, [U.runs[1]]);
@@ -193,22 +212,24 @@ export function buildPattern(st) {
         base.dims = fmt(base.length) + ' × ' + fmt(g.D);
         base.sewn = 0;
         P.push(side, base);
-        seams.push({ n: 'Base ↔ each side', l: side.endLen, h: side.endHoles, joined: true, gaps: gapsMm([{ len: side.endLen, n: side.endHoles - 1 }]) });
-        topRows.l += 2 * side.endLen;
-        topRows.h += 2 * side.endHoles;
+        seams.push({ n: 'Base ↔ each side', l: side.endLen, h: side.endHoles, joined: true, gaps: gapsMm([{ len: side.endLen, n: side.endHoles - 1 }]), parts: ['sides', 'sides'] });
+        topRow('sides', 2 * side.endLen, 2 * side.endHoles);
       } else {
         const gus = strip({ name: 'Gusset', count: 1, note: 'one strip: up one side, across the base, up the other' }, g.D, U.runs);
         gus.dims = fmt(g.D) + ' × ' + fmt(gus.length);
         gus.sewn = 2 * gus.endLen; // its two ends; the long rows are the front and back seams
         P.push(gus);
-        topRows.l += 2 * gus.endLen;
-        topRows.h += 2 * gus.endHoles;
+        topRow('sides', 2 * gus.endLen, 2 * gus.endHoles);
       }
       if (flapRow) seams.push(flapRow);
     }
     if (g.s === 'tote' || g.s === 'box') P.push({ name: 'Handle', count: 2, base: rect(g.L, g.S), dims: fmt(g.L) + ' × ' + fmt(g.S), spine: 1 });
-    if (g.s === 'twohandle') P.push({ name: 'Handle', count: 4, layers: 2, base: rect(g.L, g.S * 2.2), dims: fmt(g.L) + ' × ' + fmt(g.S * 2.2), spine: 1, note: '2 per handle, rolled around cord filler' });
-    if (g.s === 'tophandle') P.push({ name: 'Handle', count: 2, layers: 2, base: rect(g.L, g.S * 2.2), dims: fmt(g.L) + ' × ' + fmt(g.S * 2.2), spine: 1, note: 'roll around cord filler, cut 2 and stitch as one' });
+    // a rolled leather handle is two layers stitched as one round cord filler; a crochet one is a single strip
+    const rolled = (n) => P.push(isC('strap')
+      ? { name: 'Handle', count: n, base: rect(g.L, g.S * 2.2), dims: fmt(g.L) + ' × ' + fmt(g.S * 2.2), spine: 1, wrap: 1 }
+      : { name: 'Handle', count: 2 * n, layers: 2, base: rect(g.L, g.S * 2.2), dims: fmt(g.L) + ' × ' + fmt(g.S * 2.2), spine: 1, note: n > 1 ? '2 per handle, rolled around cord filler' : 'roll around cord filler, cut 2 and stitch as one' });
+    if (g.s === 'twohandle') rolled(2);
+    if (g.s === 'tophandle') rolled(1);
     if (g.s === 'crossbody') P.push({ name: 'Strap', count: 1, base: rect(g.L, g.S), dims: fmt(g.L) + ' × ' + fmt(g.S), spine: 1 });
   }
 
@@ -221,13 +242,17 @@ export function buildPattern(st) {
       hw.push(['Metal purse chain, 8–10 mm', fmt(g.L * cnt) + (cnt > 1 ? ` (2 × ${fmt(g.L)})` : ''), 1]);
       hw.push(['Jump rings or D-rings', cnt * 2 + '', 1]);
       hw.push(['Leather tabs to hold the rings', cnt * 2 + ' × ' + fmt(6) + ' × ' + fmt(1.5)]);
-      if (st.chain === 'woven') P.push({ name: 'Weaving lace', count: cnt, poly: rect(g.L * 1.3, 1.2), dims: fmt(g.L * 1.3) + ' × ' + fmt(1.2), spine: 1, nostitch: 1, note: 'skive thin, fold and weave through the chain' });
+      if (st.chain === 'woven') {
+        if (isC('strap')) hw.push(['T-shirt yarn to weave through the chain', `${cnt} × ${fmt(g.L * 1.3)}, in ${colourName(leatherOf(st, 'strap').c).toLowerCase()}`]);
+        else P.push({ name: 'Weaving lace', count: cnt, poly: rect(g.L * 1.3, 1.2), dims: fmt(g.L * 1.3) + ' × ' + fmt(1.2), spine: 1, nostitch: 1, note: 'skive thin, fold and weave through the chain' });
+      }
     }
   }
   // straps and handles: square, rounded with a corner punch, or fully round ends
   const punchR = st.punch / 10;
   for (const p of P) {
     if (!p.base) continue;
+    if (isC('strap')) { p.poly = p.base; delete p.base; continue; } // a crochet strap is a plain strip
     const h = p.base[2][1], r = st.ends === 'round' ? h / 2 : st.ends === 'rounded' ? Math.min(punchR, h / 2) : 0;
     Object.assign(p, shaped({}, p.base, [r, r, r, r]));
     if (h - 2 * m < 0.3) {
@@ -245,13 +270,16 @@ export function buildPattern(st) {
 
   if (!chain && (g.s === 'crossbody' || g.s === 'bucket')) hw.push([`D-rings, ${dRingFor(g.S)} mm inside width`, `2, to fit the ${fmt(g.S)} strap, each on a leather tab`, 1]);
   if (g.s === 'pouch') hw.push(['Metal zip with pull', fmt(Math.ceil(g.Wt - 1)) + ' or the next stock length up', 1]);
-  if (flap && st.clasp === 'turnlock') hw.push(['Twist-lock clasp set (plate, turn piece, flap ring)', '1', 1]);
+  if (flap && st.clasp === 'turnlock') hw.push(['Twist-lock clasp set (base with its turn piece, slotted flap plate and backing plate)', '1', 1]);
   if (flap && st.clasp === 'snap') hw.push(['Magnetic snap, 14–18 mm', '1 pair', 1]);
-  if (st.quilt > 0) hw.push(['3 mm foam or felt backing, plus lining for quilted panels', 'same size as quilted pieces']);
+  const quilted = st.quilt > 0 && !isC('body'); // crochet is not quilted
+  if (quilted) hw.push(['3 mm foam or felt backing, plus lining for quilted panels', 'same size as quilted pieces']);
   if (st.logo !== 'none') {
     const pl = logoPlace(st, g);
-    const fin = { deboss: 'blind deboss: brass stamp pressed into damp veg-tan before assembly', foil: 'gold foil: hot-foil stamp with a brass die, before assembly', plate: 'metal plate: engraved, fixed with prongs or screws before lining' }[st.finish];
-    hw.push([`Hook & Chain logo, ${LNAME[st.logo]}, ${fmt(pl.w)} wide`, fin, st.finish === 'plate' ? 1 : 0]);
+    // crochet takes neither a stamp nor foil: on it the logo is a plate
+    const onCrochet = logoOnCrochet(st, g), finish = onCrochet ? 'plate' : st.finish;
+    const fin = { deboss: 'blind deboss: brass stamp pressed into damp veg-tan before assembly', foil: 'gold foil: hot-foil stamp with a brass die, before assembly', plate: onCrochet ? 'metal plate: engraved, its prongs set through a leather patch behind the crochet' : 'metal plate: engraved, fixed with prongs or screws before lining' }[finish];
+    hw.push([`Hook & Chain logo, ${LNAME[st.logo]}, ${fmt(pl.w)} wide`, fin, finish === 'plate' ? 1 : 0]);
     const backFlap = P.find((p) => p.name === 'Back + flap');
     const tgt = pl.pos === 'flap' ? backFlap : pl.pos === 'back' ? backFlap || P.find((p) => p.name === 'Front / back') : P.find((p) => /^Front/.test(p.name));
     // on the flap the logo is measured from the flap's free edge, and reads upside down on the flat piece
@@ -262,6 +290,8 @@ export function buildPattern(st) {
   if (st.engrave && (g.s === 'tote' || g.s === 'box')) hw.push(['Branded double-cap rivets, 8 mm', (chain ? '4' : '8') + ', stamped H&C', 1]);
   if (st.charm === 'disc') hw.push(['Logo charm', '32 mm engraved disc on a 14 mm split ring', 1]);
   if (st.charm === 'tag') hw.push(['Leather hang tag', '3.2 × 5 cm, H&C stamped, with eyelet and split ring', 1]);
+  // the maker's label inside the back, as the 3D view shows it
+  if (g.s !== 'pouch') { const lw = Math.min(5, g.Wt * 0.32); hw.push(['Inside label', `a small piece of leather, ${fmt(lw)} × ${fmt(lw * 0.34)}, foil-stamped HOOK & CHAIN and stitched inside the back, under the top edge`]); }
   // each leather piece belongs to a part of the bag, which may have its own leather
   for (const p of P) {
     if (p.lining) continue;
@@ -269,12 +299,13 @@ export function buildPattern(st) {
     p.leather = leatherOf(st, p.part);
   }
   // stiffener backs the panels and gusset of any leather that cannot hold its own shape
-  const s2 = P.filter((p) => !p.lining && LT[p.leather.t].stiff && (p.quilt || p.name === 'Gusset' || p.name === 'Side' || p.name === 'Base')).reduce((a, p) => a + Math.abs(area(p.poly)) * p.count, 0);
+  const s2 = P.filter((p) => !p.lining && MAT[p.leather.t].stiff && (p.quilt || p.name === 'Gusset' || p.name === 'Side' || p.name === 'Base')).reduce((a, p) => a + Math.abs(area(p.poly)) * p.count, 0);
   if (s2 > 0) hw.push(['Stiffener (bonded leather or Salpa), 0.8 mm', (s2 / 929.03).toFixed(1) + ' sq ft, cut 3 mm inside the stitch line']);
-  if (st.edgeCol) hw.push(['Edge paint', (EDGE.find((x) => x[1] === st.edgeCol) || ['custom'])[0]]);
+  if (st.edgeCol && P.some((p) => !p.lining && !isCrochet(p.leather.t))) hw.push(['Edge paint', (EDGE.find((x) => x[1] === st.edgeCol) || ['custom'])[0]]);
 
-  // welted seams: a strip sits in each main seam
-  if (st.seamType === 'welted') {
+  // welted seams: a strip sits in each main seam (leather to leather only: a crochet edge takes no welt)
+  const welted = st.seamType === 'welted' && !['body', 'sides', backPart].some(isC);
+  if (welted) {
     const wl = joinLen + 2 * m, wc = g.s === 'bucket' || g.s === 'pouch' ? 1 : 2;
     P.push({ name: 'Welt', count: wc, poly: rect(wl, 1), dims: fmt(wl) + ' × ' + fmt(1), spine: 1, nostitch: 1, welt: 1, note: 'stitched through with the seam; skive to half thickness' });
   }
@@ -282,17 +313,21 @@ export function buildPattern(st) {
   const lin = LINING[st.lining];
   if (st.lining !== 'none') {
     for (const p of P.filter((x) => !x.spine && !x.welt)) {
-      P.push({ name: p.name + ' lining', count: p.count, poly: offsetPoly(p.poly, -0.15), dims: p.dims, nostitch: 1, lining: 1, folds: p.folds, foldW: p.foldW && p.foldW - 0.15, note: 'cut 1.5 mm smaller all round than the leather piece' });
+      P.push({ name: p.name + ' lining', count: p.count, poly: offsetPoly(p.poly, -0.15), dims: p.dims, nostitch: 1, lining: 1, folds: p.folds, foldW: p.foldW && p.foldW - 0.15, note: `cut 1.5 mm smaller all round than the ${isCrochet(p.leather.t) ? 'crochet' : 'leather'} piece` });
     }
   }
   if (st.pocket !== 'none') {
     const pw = Math.round(Math.min(g.s === 'bucket' ? Math.PI * g.Wt * 0.3 : g.Wt * 0.65, 20) * 2) / 2, ph = Math.round(Math.min(g.H * 0.55, 15) * 2) / 2;
     const inLining = st.lining !== 'none';
+    // an unlined crochet bag has no leather back to stitch a pocket to: the pocket is then cut from a leather the
+    // bag already uses and sewn on through its own holes, or from fabric when the whole bag is crochet
+    const parts = ['body', 'sides', backPart, 'strap'].filter((q) => P.some((x) => x.part === q)), pocketPart = isC('body') ? parts.find((q) => !isC(q)) : 'body';
     if (st.pocket === 'slip') {
       const c = Math.min(pw, ph) / 2, radii = st.ends === 'round' ? [c, c, 0, 0] : st.ends === 'rounded' ? [punchR, punchR, punchR, punchR] : [0, 0, 0, 0];
       const pk = shaped({ name: 'Slip pocket', count: 1, dims: fmt(pw) + ' × ' + fmt(ph) }, rect(pw, ph), radii);
       if (st.ends === 'rounded') pk.punched = 1;
       if (inLining) Object.assign(pk, { nostitch: 1, lining: 1, note: 'fold the top edge over 1 cm, sew to the back lining on three sides' });
+      else if (!pocketPart) Object.assign(pk, { nostitch: 1, lining: 1, punched: 0, note: 'cut from fabric: hem all four edges, then sew it to the inside of the crochet back on three sides' });
       else {
         // stitched to the back on three sides; the top stays open
         const topY = Math.max(...pk.stitch.map((q) => q[1])), top = pk.stitch.filter((q) => topY - q[1] < 1e-9);
@@ -301,7 +336,8 @@ export function buildPattern(st) {
         pk.stitchOpen = 1;
         pk.holes = punch(pk.stitch, pitch, { closed: false }).holes;
         pk.sewn = plen(pk.stitch, false);
-        pk.note = 'stitch to the inside of the back on three sides; the top stays open';
+        pk.note = isC(backPart) ? 'punch three sides, then sew it to the inside of the crochet back through its holes; the top stays open' : 'stitch to the inside of the back on three sides; the top stays open';
+        if (pocketPart !== 'body') { pk.part = pocketPart; pk.leather = leatherOf(st, pocketPart); }
       }
       P.push(pk);
     } else {
@@ -323,9 +359,29 @@ export function buildPattern(st) {
     p.part = PIECE_PART[p.name] || 'body';
     p.leather = leatherOf(st, p.part);
   }
+  // Crochet pieces: worked to the outline, so many stitches by so many rows at the stitch's gauge.
+  const span = (pts) => { const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]); return [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)]; };
+  const count = (cm, per10) => Math.max(1, Math.round((cm * per10) / 10));
+  for (const p of P) {
+    if (p.lining || !isCrochet(p.leather.t)) continue;
+    const c = MAT[p.leather.t], [gs, gr] = c.gauge, [w, h] = span(p.poly);
+    let work;
+    if (p.name === 'Base' && g.s === 'bucket') work = `in the round from a ring, increasing evenly to ${count(Math.PI * g.W, gs)} stitches in about ${count(g.W / 2, gr)} rounds`;
+    else if (p.name === 'Side wall') work = `in the round on ${count(Math.PI * g.W, gs)} stitches${Math.abs(g.Wt - g.W) > 0.05 ? `, shaping to ${count(Math.PI * g.Wt, gs)} at the top,` : ''} for ${count(g.sideLen, gr)} rounds`;
+    else if (p.spine) work = `${count(Math.min(w, h), gs)} stitches wide for ${count(Math.max(w, h), gr)} rows`;
+    else if (/^(Front|Back)/.test(p.name)) work = `${count(g.W, gs)} stitches at the base${Math.abs(g.Wt - g.W) > 0.05 ? `, shaping to ${count(g.Wt, gs)} at the top` : ''}, for ${count(h, gr)} rows`;
+    else work = `${count(w, gs)} stitches for ${count(h, gr)} rows`;
+    Object.assign(p, { crochet: 1, nostitch: 1, holes: [], sewn: 0, work, mat: leatherLabel(p.leather) });
+    p.note = `crochet ${work}${p.wrap ? '; wrap it round cord filler and sew it closed along the underside' : ''}${p.note ? '; ' + p.note : ''}`;
+    delete p.stitch;
+    delete p.quilt;
+    delete p.stitchOpen;
+    delete p.punched;
+    delete p.roundEnds;
+  }
   if (mixed) for (const p of P) if (p.leather) p.mat = leatherLabel(p.leather);
-  let holes = 0, cm2 = 0, liningCm2 = 0, sewn = 0;
-  const byLeather = new Map();
+  let holes = 0, cm2 = 0, liningCm2 = 0, sewn = sewnExtra;
+  const byLeather = new Map(), byYarn = new Map();
   for (const p of P) {
     const xs = p.poly.map((q) => q[0]), ys = p.poly.map((q) => q[1]);
     if (!p.folds && Math.max(...ys) - Math.min(...ys) > 1.3 * (Math.max(...xs) - Math.min(...xs))) {
@@ -336,10 +392,16 @@ export function buildPattern(st) {
       if (p.logo) p.logo = { ...p.logo, x: p.logo.y, y: -p.logo.x, w: p.logo.h, h: p.logo.w, rot: (p.logo.rot || 0) + 90 };
     }
     p.holes = p.nostitch ? [] : p.holes || [];
-    p.cut = sa > 0 ? offsetPoly(p.poly, sa) : p.poly;
+    p.cut = sa > 0 && !p.crochet ? offsetPoly(p.poly, sa) : p.poly;
     holes += p.holes.length * p.count;
     if (p.lining) liningCm2 += Math.abs(area(p.cut)) * p.count;
-    else {
+    else if (p.crochet) {
+      const a = Math.abs(area(p.poly)) * p.count, key = p.leather.t + p.leather.c;
+      if (!byYarn.has(key)) byYarn.set(key, { ...p.leather, cm2: 0, pieces: [] });
+      const Y = byYarn.get(key);
+      Y.cm2 += a;
+      Y.pieces.push(p.name);
+    } else {
       const a = Math.abs(area(p.cut)) * p.count, key = p.leather.t + p.leather.c;
       cm2 += a;
       if (!byLeather.has(key)) byLeather.set(key, { ...p.leather, cm2: 0, pieces: [] });
@@ -348,12 +410,20 @@ export function buildPattern(st) {
       L.pieces.push(p.name);
     }
     sewn += p.sewn || 0;
-    if (p.quilt && st.quilt > 0) sewn += ((Math.abs(area(p.poly)) * 2 * Math.SQRT2) / st.quilt) * p.count * 0.6;
+    if (p.quilt && quilted) sewn += ((Math.abs(area(p.poly)) * 2 * Math.SQRT2) / st.quilt) * p.count * 0.6;
   }
   // saddle stitch: two needles each run the seam and pass through the stack at every hole
-  const stack = ((st.seamType === 'welted' ? 3 : 2) * st.thick) / 10;
-  const thread = (sewn * 2 + 2 * (sewn / pitch) * stack) * 1.1 + 60;
+  const stack = ((welted ? 3 : 2) * st.thick) / 10;
+  const thread = sewn > 0 ? (sewn * 2 + 2 * (sewn / pitch) * stack) * 1.1 + 60 : 0;
 
+  // how each seam is made: leather to leather is saddle-stitched hole for hole; leather to crochet is sewn through
+  // the leather's holes; crochet to crochet is joined in yarn, with no holes at all
+  for (const s of seams) {
+    if (!s.parts) continue;
+    const n = s.parts.filter(isC).length;
+    s.join = n === 2 ? 'yarn' : n === 1 ? 'mixed' : 'leather';
+    delete s.parts;
+  }
   // stitching that does not join two pieces
   if (topRows.l) seams.push({ n: g.s === 'pouch' ? 'Zip edges' : 'Top edge', l: topRows.l, h: topRows.h, joined: false });
   for (const p of P) {
@@ -363,7 +433,8 @@ export function buildPattern(st) {
   if (st.lining !== 'none') {
     if (lin.fabric) hw.push([`Lining: ${lin.n.toLowerCase()}`, `${fmtL((liningCm2 * 1.15) / 140)} of 140 cm wide fabric`]);
     else hw.push([`Lining: ${lin.n.toLowerCase()}`, `${((liningCm2 * 1.2) / 929.03).toFixed(1)} sq ft`]);
-    hw.push(['Contact cement or lining adhesive', 'to bond lining to each panel before stitching']);
+    if (P.some((p) => !p.lining && !p.crochet && !p.spine)) hw.push(['Contact cement or lining adhesive', 'to bond lining to each leather panel before stitching']);
+    if (P.some((p) => p.crochet && !p.spine)) hw.push(['Sewing thread to match the yarn', 'slip-stitch the lining to the crochet along the top edge; do not glue it']);
   } else if (liningCm2 > 0) hw.push(['Lining fabric for the pocket', `${fmtL((liningCm2 * 1.15) / 140)} of 140 cm wide fabric`]);
   // one finish for every metal part, listed after the last of them
   const lastMetal = hw.findLastIndex((r) => r[2]);
@@ -372,30 +443,38 @@ export function buildPattern(st) {
     hw.splice(lastMetal + 1, 0, ['Metal finish for all hardware', fn]);
   }
 
-  const hasStrap = P.some((p) => (p.name === 'Strap' || p.name === 'Handle') && !/cord/.test(p.note || ''));
+  const hasStrap = P.some((p) => (p.name === 'Strap' || p.name === 'Handle') && !p.crochet && !/cord/.test(p.note || ''));
   const fits = fitChecks(g, { edge: m, clasp: st.clasp, hasFlap: flap, logo: st.logo !== 'none' ? logoPlace(st, g) : null, strapW: g.S, hasStrap });
+  if (flap && st.clasp !== 'none' && (isC('flap') || isC('body'))) fits.push({ name: 'Clasp on crochet', ok: true, detail: 'Set each half of the clasp through a leather patch sewn behind the crochet, so its prongs grip firm leather, not yarn.' });
   // leather to buy: each leather's area with its own allowance for waste and matching, body first
-  const leathers = [...byLeather.values()].map((L) => ({ ...L, pieces: [...new Set(L.pieces)], sqft: (L.cm2 / 929.03) * LT[L.t].waste }));
+  const leathers = [...byLeather.values()].map((L) => ({ ...L, pieces: [...new Set(L.pieces)], sqft: (L.cm2 / 929.03) * MAT[L.t].waste }));
   const total = leathers.reduce((a, L) => a + L.sqft, 0);
+  // yarn to buy: each stitch's metres for its area, a tenth more for tails, joins and the swatch, by the cone
+  const yarns = [...byYarn.values()].map((Y) => { const metres = (Y.cm2 / 100) * MAT[Y.t].yarn * 1.1; return { ...Y, pieces: [...new Set(Y.pieces)], m: metres, cones: Math.max(1, Math.ceil(metres / CONE_M)) }; });
+  if (yarns.length) {
+    const hooks = [...new Set(yarns.map((Y) => MAT[Y.t].hook))];
+    hw.push([`Crochet hook, ${hooks.join(' and ')} mm`, 'or the size that gives the gauge on your swatch']);
+    hw.push(['Blunt yarn needle and stitch markers', 'for joining panels and weaving in the tails']);
+  }
   // exotics are sold by the skin: how many skins each takes, and whether every piece fits on one
   for (const L of leathers) {
-    const sk = LT[L.t].skin;
+    const sk = MAT[L.t].skin;
     if (!sk) continue;
-    L.skins = Math.max(1, Math.ceil((L.cm2 * LT[L.t].waste) / (sk.w * sk.l)));
+    L.skins = Math.max(1, Math.ceil((L.cm2 * MAT[L.t].waste) / (sk.w * sk.l)));
     let big = null;
     for (const p of P) {
       if (p.lining || p.leather.t !== L.t || p.leather.c !== L.c) continue;
       const xs = p.cut.map((q) => q[0]), ys = p.cut.map((q) => q[1]), a = Math.max(...xs) - Math.min(...xs), b = Math.max(...ys) - Math.min(...ys);
       if (!((a <= sk.w && b <= sk.l) || (b <= sk.w && a <= sk.l)) && (!big || a * b > big.a * big.b)) big = { p, a, b };
     }
-    const n = LT[L.t].n.toLowerCase(), skin = `${/^[aeiou]/.test(n) ? 'an' : 'a'} ${n} skin, about ${fmt(sk.w, 0)} × ${fmt(sk.l, 0)}`;
+    const n = MAT[L.t].n.toLowerCase(), skin = `${/^[aeiou]/.test(n) ? 'an' : 'a'} ${n} skin, about ${fmt(sk.w, 0)} × ${fmt(sk.l, 0)}`;
     fits.push({
-      name: `${mixed ? leatherLabel(L) : LT[L.t].n} skin size`,
+      name: `${mixed ? leatherLabel(L) : MAT[L.t].n} skin size`,
       ok: !big,
       detail: big
         ? `The ${big.p.name.toLowerCase()} is ${fmt(big.a)} × ${fmt(big.b)} and will not fit on ${skin}. Join it from two pieces with a seam, make the bag smaller, or make that part in another leather.`
         : `Every ${n} piece fits on ${skin}.`,
     });
   }
-  return { g, P, seams, fits, holes, cm2, liningCm2, thread, leathers, sqft: total, mixed, hw: hw.map(([n, v]) => [n, v]) };
+  return { g, P, seams, fits, holes, cm2, liningCm2, thread, leathers, yarns, sqft: total, mixed, hw: hw.map(([n, v]) => [n, v]) };
 }

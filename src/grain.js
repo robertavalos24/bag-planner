@@ -1,8 +1,8 @@
-// Leather grain, drawn on canvases from fixed seeds, so it looks the same every visit. For each leather type:
-// a height map (the shape of its surface: pebbles, scales, beads), and from it the leather's colour in any dye,
-// a normal map (how the surface tilts, so the light picks out the grain) and a roughness map (where it shines).
-// One canvas covers one repeat of the grain: tileOf(type) cm.
-import { LT } from './data.js';
+// Leather grain and crochet stitches, drawn on canvases from fixed seeds, so they look the same every visit. For
+// each material: a height map (the shape of its surface: pebbles, scales, beads, strands of yarn), and from it
+// the material's colour in any dye, a normal map (how the surface tilts, so the light picks out the grain) and a
+// roughness map (where it shines). One canvas covers one repeat of the grain: tileOf(type) cm.
+import { MAT } from './data.js';
 
 export function rnd(seed){let s=seed>>>0;return()=>(s=(s*1664525+1013904223)>>>0)/4294967296}
 // pixels across one repeat; alligator's belly layout is big, so it gets more
@@ -11,6 +11,42 @@ const canvas=n=>{const c=document.createElement('canvas');c.width=c.height=n;ret
 // call fn at (x, y) and at its copies one repeat away that reach into the canvas, so the grain has no seam
 const wrap=(N,x,y,r,fn)=>{for(const ox of[-N,0,N])for(const oy of[-N,0,N]){const X=x+ox,Y=y+oy;if(X>-r&&X<N+r&&Y>-r&&Y<N+r)fn(X,Y)}};
 function rrect(x,X,Y,w,h,r){x.beginPath();if(x.roundRect)x.roundRect(X,Y,w,h,r);else x.rect(X,Y,w,h)}
+
+// Crochet in T-shirt yarn: fat, soft strands. Strands are drawn level by level, from their edges up to their
+// crests, so strands drawn together join into one surface, and each new stitch lies over the ones before it.
+function crochet(type,N,x,noise){
+ x.fillStyle='#262626';x.fillRect(0,0,N,N);x.lineCap='round';
+ const grey=v=>{const g=Math.round(255*v);return `rgb(${g},${g},${g})`};
+ // round strands of half-width r along segs ([x0, y0, x1, y1] each), rising from height lo at their edges to hi
+ const tubes=(segs,r,lo,hi)=>{const K=Math.max(8,Math.round(r*0.8));
+  for(let i=0;i<K;i++){const f=i/K;x.strokeStyle=grey(lo+(hi-lo)*Math.sqrt(1-(1-f)*(1-f)));x.lineWidth=2*r*(1-f);x.beginPath();
+   for(const [a,b,c,d] of segs){x.moveTo(a,b);x.lineTo(c,d)}x.stroke()}};
+ // one stitch, a V whose legs meet at its foot: w wide and h tall, its middle at (cx, cy)
+ const vee=(cx,cy,w,h,r,lo,hi)=>tubes([[cx-0.3*w,cy-h/2,cx-0.12*w,cy+h/2],[cx+0.3*w,cy-h/2,cx+0.12*w,cy+h/2]],r,lo,hi);
+ if(type==='rib'){
+  // braided ribs: columns of stitches stacked foot in mouth, two stitches wide, with a deep groove between columns
+  const ribs=5,rows=9,P=N/ribs,h=N/rows;
+  for(let j=rows+1;j>=-2;j--)for(let i=-1;i<=ribs;i++)vee((i+0.5)*P,(j+0.5)*h,P,h,0.17*P,0.24,1);
+ }else{
+  // single crochet: rows of small stitches, each row a little along from the one under it. Under bobbles it
+  // lies lower, as the ground they stand on.
+  const bob=type==='bobble',sts=8,rows=bob?8:9,P=N/sts,h=N/rows,step=bob?0.5:4/9,hi=bob?0.58:1;
+  for(let j=rows+1;j>=-2;j--)for(let i=-2;i<=sts+1;i++)vee((i+0.5+(((j*step)%1)+1)%1)*P,(j+0.5)*h,P,h*0.9,0.2*P,0.22,hi);
+  if(bob){
+   // a bobble: five strands side by side, gathered at their ends, the middle ones the longest and highest.
+   // Four across and four up, every other row half a step along.
+   const n=4,B=N/n,Rb=0.34*B,K=18;
+   for(let j=n;j>=-1;j--)for(let i=-1;i<=n;i++){
+    const cx=(i+0.25+(j%2?0.5:0))*B,cy=(j+0.5)*B;
+    for(let k=0;k<K;k++){const t=k/K;x.fillStyle=grey(0.36+0.64*t);x.beginPath();
+     for(let s=-2;s<=2;s++){const top=1-0.09*s*s;if(t>=top)continue;const f=Math.sqrt(1-(t/top)*(t/top)),ex=cx+s*Rb*0.36,rx=Rb*0.3*f,ry=Rb*Math.sqrt(1-0.13*s*s)*f;
+      x.moveTo(ex+rx,cy);x.ellipse(ex,cy,rx,ry,0,0,2*Math.PI)}
+     x.fill()}
+   }
+  }
+ }
+ noise(N*5,.035);
+}
 
 function heightCanvas(type){
  const N=resOf(type),c=canvas(N),x=c.getContext('2d',{willReadFrequently:true}),R=rnd(7);
@@ -21,7 +57,8 @@ function heightCanvas(type){
  // straight as crystals are; soft rounds the creases into shallow valleys.
  const cells=(n,plateau,warp,soft)=>{
   const cs=N/n,pts=new Float32Array(n*n*3),out=new Float32Array(N*N),wa=warp*cs,T=2*Math.PI/N;
-  for(let j=0;j<n;j++)for(let i=0;i<n;i++){const k=(j*n+i)*3;pts[k]=(i+0.12+R()*0.76)*cs;pts[k+1]=(j+0.12+R()*0.76)*cs;pts[k+2]=0.82+R()*0.18}
+  // one point somewhere in each square of a grid: any tidier, and from a distance the pebbles line up into a weave
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){const k=(j*n+i)*3;pts[k]=(i+R())*cs;pts[k+1]=(j+R())*cs;pts[k+2]=0.82+R()*0.18}
   for(let y0=0;y0<N;y0++)for(let X0=0;X0<N;X0++){
    // whole waves across the repeat, so the warp wraps round too
    const X=(X0+wa*(Math.sin(T*3*y0+0.3)+0.6*Math.sin(T*(5*X0+7*y0)+1.1))+N)%N,y=(y0+wa*(Math.sin(T*4*X0+0.7)+0.6*Math.sin(T*(6*y0-3*X0)+2.3))+N)%N;
@@ -34,7 +71,8 @@ function heightCanvas(type){
   return out;
  };
  const paint=(H,lo,hi)=>{const img=x.createImageData(N,N),d=img.data;for(let i=0;i<N*N;i++){d[i*4]=d[i*4+1]=d[i*4+2]=lo+(hi-lo)*H[i];d[i*4+3]=255}x.putImageData(img,0,0)};
- if(type==='pebbled'){paint(cells(64,0.95,0.25,false),50,235);noise(5000,.06)}
+ if(MAT[type].crochet)crochet(type,N,x,noise);
+ else if(type==='pebbled'){paint(cells(64,0.95,0.25,false),50,235);noise(5000,.06)}
  // tumbled: big soft grains with smaller ones among them, as the drum leaves it
  else if(type==='tumbled'){const a=cells(18,1.1,0.45,true),b=cells(44,0.9,0.3,true);for(let i=0;i<a.length;i++)a[i]=0.62*a[i]+0.38*b[i];paint(a,90,232);noise(5000,.05)}
  else if(type==='fine'){x.fillStyle='#808080';x.fillRect(0,0,N,N);x.lineWidth=1.2;for(let i=0;i<9000;i++){const px=R()*N,py=R()*N,l=3+R()*4,a=(R()>.5?1:-1)*0.8+(R()-.5)*.3;x.strokeStyle=R()>.5?'rgba(255,255,255,.35)':'rgba(0,0,0,.35)';x.beginPath();x.moveTo(px,py);x.lineTo(px+Math.cos(a)*l,py+Math.sin(a)*l);x.stroke()}}
@@ -113,10 +151,10 @@ function heightCanvas(type){
    for(const [c0,c1] of cols){
     const split=c1-c0<1.3?2:1;
     for(let k=0;k<split;k++){
-     const gw=0.09*pc,X0=(18+c0)*pc+gw,X1=(18+c1)*pc-gw,Y0=(y0+k*rh/split)*pc+gw,Y1=(y0+(k+1)*rh/split)*pc-gw,sw=X1-X0,sh=Y1-Y0,cx=(X0+X1)/2,cy=(Y0+Y1)/2;
+     const gw=0.055*pc,X0=(18+c0)*pc+gw,X1=(18+c1)*pc-gw,Y0=(y0+k*rh/split)*pc+gw,Y1=(y0+(k+1)*rh/split)*pc-gw,sw=X1-X0,sh=Y1-Y0,cx=(X0+X1)/2,cy=(Y0+Y1)/2;
      const g=x.createRadialGradient(cx,cy-sh*0.12,0,cx,cy,Math.max(sw,sh)*0.72);
      g.addColorStop(0,'#f3f3f3');g.addColorStop(.55,'#d2d2d2');g.addColorStop(1,'#6c6c6c');
-     x.fillStyle=g;rrect(x,X0,Y0,sw,sh,Math.min(sw,sh)*0.28);x.fill();
+     x.fillStyle=g;rrect(x,X0,Y0,sw,sh,Math.min(sw,sh)*0.2);x.fill();
     }
    }
    y0+=rh;
@@ -130,11 +168,12 @@ export const heightOf=type=>hCache[type]||(hCache[type]=heightCanvas(type));
 
 // How strongly each grain tilts the surface for the light (its relief), and how much shinier its high points
 // are than its hollows (glazed scale tops, worn pebble tops).
-const RELIEF={pebbled:2.4,tumbled:2.6,fine:1.1,box:0.25,vegtan:0.5,croc:3.4,ostrich:2.6,suede:0.5,python:2.8,lizard:1.8,stingray:3.4,gator:3.6};
-const SHINE={pebbled:0.25,tumbled:0.2,fine:0.25,box:0.08,vegtan:0.15,croc:0.55,ostrich:0.35,suede:0,python:0.5,lizard:0.25,stingray:0.45,gator:0.6};
+// Yarn strands are far bigger than any grain, so their slopes are gentle in the map: they take much more relief.
+const RELIEF={pebbled:1.5,tumbled:1.8,fine:1.1,box:0.25,vegtan:0.5,croc:3.4,ostrich:2.6,suede:0.5,python:2.8,lizard:1.8,stingray:3.4,gator:3.6,rib:13,single:12,bobble:12};
+const SHINE={pebbled:0.25,tumbled:0.2,fine:0.25,box:0.08,vegtan:0.15,croc:0.55,ostrich:0.35,suede:0,python:0.5,lizard:0.25,stingray:0.45,gator:0.6,rib:0,single:0,bobble:0};
 // How deep the grain's hollows are, as a share of the room's light they keep out: the gaps between scales
 // and beads are dark, the creases between pebbles less so. Smooth leathers have none (no map).
-const HOLLOW={pebbled:.35,tumbled:.3,fine:.12,croc:.7,ostrich:.35,python:.65,lizard:.6,stingray:.55,gator:.75};
+const HOLLOW={pebbled:.2,tumbled:.2,fine:.12,croc:.7,ostrich:.35,python:.65,lizard:.6,stingray:.55,gator:.6,rib:.55,single:.5,bobble:.5};
 
 // A grey map from a value 0 to 1 at each point i of an N × N grid
 function grey(N,f){const c=canvas(N),x=c.getContext('2d'),img=x.createImageData(N,N),d=img.data;for(let i=0;i<N*N;i++){d[i*4]=d[i*4+1]=d[i*4+2]=Math.round(f(i)*255);d[i*4+3]=255}x.putImageData(img,0,0);return c}
@@ -155,7 +194,7 @@ function derived(type){
    d[i]=(nx/len*0.5+0.5)*255;d[i+1]=(ny/len*0.5+0.5)*255;d[i+2]=(1/len*0.5+0.5)*255;d[i+3]=255}}
  x.putImageData(img,0,0);
  // the leather's own roughness, lower on the high points of a glazed or worn grain
- const base=LT[type].rough,k=SHINE[type]??0.2,rough=grey(N,(i)=>Math.max(0.05,Math.min(1,base+k*(0.55-H[i]))));
+ const base=MAT[type].rough,k=SHINE[type]??0.2,rough=grey(N,(i)=>Math.max(0.05,Math.min(1,base+k*(0.55-H[i]))));
  // white where the room's light reaches, darker down in the hollows; it also marks where the glaze lies thinner
  // (the clear coat pools on the tops of scales, not in the gaps between them)
  const q=HOLLOW[type],ao=q?grey(N,(i)=>{const f=Math.max(0,1-H[i]/0.6);return 1-q*f*Math.sqrt(f)}):null;
@@ -166,17 +205,31 @@ export const roughOf=type=>derived(type).rough;
 export const aoOf=type=>derived(type).ao;
 
 // Dyed leather is never one flat colour. The grain shows in it (overlay), its hollows are darker (cavity),
-// and the hide has broad, soft patches a shade lighter or darker. Python keeps faint markings under the dye.
-const OVERLAY={box:.15,suede:.45,pebbled:.2,tumbled:.18,croc:.24,ostrich:.3,python:.36,lizard:.24,stingray:.3,gator:.24};
-const CAVITY={pebbled:.1,tumbled:.05,fine:.06,croc:.22,ostrich:.14,python:.3,lizard:.3,stingray:.22,gator:.24};
-function markings(x,N,R){
- for(let i=0;i<6;i++){
-  const px=R()*N,py=R()*N,rx=N*(0.07+R()*0.06),ry=rx*(0.45+R()*0.35),rot=R()*Math.PI,parts=Array.from({length:5},()=>[(R()-.5)*rx,(R()-.5)*ry,0.5+R()*0.5]);
-  wrap(N,px,py,rx*1.6,(X,Y)=>{x.save();x.translate(X,Y);x.rotate(rot);
-   x.fillStyle='rgba(255,244,226,.09)';for(const [ox,oy,k] of parts){x.beginPath();x.ellipse(ox,oy,rx*k*1.3,ry*k*1.35,0,0,7);x.fill()}
-   x.fillStyle='rgba(28,14,6,.2)';for(const [ox,oy,k] of parts){x.beginPath();x.ellipse(ox,oy,rx*k,ry*k,0,0,7);x.fill()}
-   x.restore()});
+// and the hide has broad, soft patches a shade lighter or darker. Python keeps its markings under the dye.
+const OVERLAY={box:.15,suede:.45,pebbled:.08,tumbled:.08,croc:.24,ostrich:.3,python:.36,lizard:.24,stingray:.3,gator:.24,rib:.2,single:.2,bobble:.2};
+const CAVITY={pebbled:.06,tumbled:.05,fine:.06,croc:.22,ostrich:.14,python:.3,lizard:.3,stingray:.22,gator:.18,rib:.2,single:.18,bobble:.18};
+// Python's markings follow its scales: each scale is pale or dark as a whole. Dark blotches, darkest round
+// their rims, lie in a net of pale scales about one scale wide. They are multiplied into the dye, so they are
+// bold on a pale skin, tone on tone on a coloured one and all but gone on black.
+function markings(x,N){
+ const cols=14,rows=20,sw=N/cols,rh=N/rows,R=rnd(29);
+ // the blotches' middles (in repeats of the grain) in staggered rows, each nudged and a little larger or smaller
+ const seeds=[];
+ for(let j=0;j<3;j++)for(let i=0;i<2;i++)seeds.push([(i+0.25+0.5*(j%2))/2+(R()-.5)*0.1,(j+0.5)/3+(R()-.5)*0.07,0.8+R()*0.4]);
+ const hash=(a,b,c)=>{const v=Math.sin(a*127.1+b*311.7+c*74.7)*43758.5453;return v-Math.floor(v)};
+ const m=canvas(N),g=m.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,N,N);
+ // the scales in the order the grain lays them, so each covers the tip of the one below it
+ for(let r=rows;r>=-1;r--)for(let ci=-1;ci<=cols;ci++){
+  const cx=(ci+(r%2?0.5:0))*sw,cy=r*rh,wc=(ci+cols)%cols,wr=(r+rows)%rows;
+  // how deep the scale lies inside its blotch: the gap between its nearest two blotch middles
+  const u=(wc+(wr%2?0.5:0))/cols,v=(wr+0.45)/rows;let d1=9,d2=9;
+  for(const [sx,sy,k] of seeds){let dx=Math.abs(u-sx),dy=Math.abs(v-sy);dx=Math.min(dx,1-dx);dy=Math.min(dy,1-dy);const d=Math.hypot(dx,dy*1.1)/k;if(d<d1){d2=d1;d1=d}else if(d<d2)d2=d}
+  const deep=d2-d1+(hash(wc,wr,1)-.5)*0.035,j=hash(wc,wr,2)-.5;
+  const [cr,cg,cb]=deep<0.075?[0.97+j*0.06,0.96+j*0.06,0.94+j*0.06]:deep<0.17?[0.36+j*0.1,0.27+j*0.08,0.2+j*0.06]:[0.62+j*0.12,0.5+j*0.1,0.39+j*0.08];
+  g.fillStyle=`rgb(${Math.round(Math.min(1,cr)*255)},${Math.round(Math.min(1,cg)*255)},${Math.round(Math.min(1,cb)*255)})`;
+  g.beginPath();g.moveTo(cx,cy-rh*1.12);g.quadraticCurveTo(cx+sw*0.36,cy-rh*0.42,cx+sw*0.56,cy);g.quadraticCurveTo(cx+sw*0.3,cy+rh*0.7,cx,cy+rh*1.12);g.quadraticCurveTo(cx-sw*0.3,cy+rh*0.7,cx-sw*0.56,cy);g.quadraticCurveTo(cx-sw*0.36,cy-rh*0.42,cx,cy-rh*1.12);g.fill();
  }
+ x.globalCompositeOperation='multiply';x.drawImage(m,0,0);x.globalCompositeOperation='source-over';
 }
 // the leather in colour col, one repeat of its grain; size defaults to the grain's own resolution
 export function grainCanvas(type,col,size=resOf(type)){
@@ -185,8 +238,8 @@ export function grainCanvas(type,col,size=resOf(type)){
  const c=canvas(size),x=c.getContext('2d'),R=rnd(11+type.length*7),h=heightOf(type);
  x.fillStyle=col;x.fillRect(0,0,size,size);
  for(let i=0;i<10;i++){const px=R()*size,py=R()*size,r=size*(0.12+R()*0.22),dark=i%2;
-  wrap(size,px,py,r,(X,Y)=>{const g=x.createRadialGradient(X,Y,0,X,Y,r);g.addColorStop(0,dark?'rgba(0,0,0,.035)':'rgba(255,255,255,.025)');g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(X-r,Y-r,2*r,2*r)})}
- if(type==='python')markings(x,size,R);
+  wrap(size,px,py,r,(X,Y)=>{const g=x.createRadialGradient(X,Y,0,X,Y,r);g.addColorStop(0,dark?'rgba(0,0,0,.024)':'rgba(255,255,255,.02)');g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(X-r,Y-r,2*r,2*r)})}
+ if(type==='python')markings(x,size);
  x.globalCompositeOperation='overlay';x.globalAlpha=OVERLAY[type]??.3;x.drawImage(h,0,0,size,size);
  if(CAVITY[type]){x.globalCompositeOperation='multiply';x.globalAlpha=CAVITY[type];x.drawImage(h,0,0,size,size)}
  x.globalCompositeOperation='source-over';x.globalAlpha=1;

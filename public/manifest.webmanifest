@@ -1,12 +1,12 @@
 {
   "name": "Hook & Chain Bag Planner",
   "short_name": "Bag Planner",
-  "description": "Shape a saddle-stitched leather bag in 3D and get a 1:1 cutting pattern with stitch holes that line up across every seam, a cut list and hardware.",
+  "description": "Plan a bag in leather, crochet or both: shape it in 3D, open it to see inside, and get a full-size pattern with every stitch hole marked and every crochet row counted.",
   "start_url": "./planner.html",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#faf7f2",
-  "theme_color": "#2b1d14",
+  "background_color": "#FAF8F5",
+  "theme_color": "#FAF8F5",
   "icons": [
     { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
@@ -15,7 +15,7 @@
     { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "screenshots": [
-    { "src": "screenshot-wide.jpg", "sizes": "1280x800", "type": "image/jpeg", "form_factor": "wide", "label": "Shaping a top-handle bag in 3D beside its size and leather options" },
-    { "src": "screenshot-narrow.jpg", "sizes": "780x1688", "type": "image/jpeg", "form_factor": "narrow", "label": "The bag planner on a phone" }
+    { "src": "screenshot-wide.jpg", "sizes": "1280x800", "type": "image/jpeg", "form_factor": "wide", "label": "A leather and crochet bag on its stand in the planner, beside the lookbook of ideas" },
+    { "src": "screenshot-narrow.jpg", "sizes": "780x1688", "type": "image/jpeg", "form_factor": "narrow", "label": "The bag planner on a phone, with a bag on its stand above its shape controls" }
   ]
 }

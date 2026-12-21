@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
-import { LT, MIXES } from '../src/data.js';
+import { LT, CR, MIXES, STYLES } from '../src/data.js';
 
 const pub = (f) => new URL('../public/' + f, import.meta.url);
 const manifest = JSON.parse(readFileSync(pub('manifest.webmanifest'), 'utf8'));
@@ -82,23 +82,35 @@ test('every element the scripts look up by id is on the page', () => {
   }
 });
 
-test('the leather picker opens all twelve leathers up close, in a dialog with a name and a close button', () => {
+test('the material picker opens every leather and stitch up close, in a dialog with a name and a close button', () => {
   assert.equal(Object.keys(LT).length, 12);
-  assert.match(html, /<button id="leathersOpen" class="lopen">See all twelve leathers up close<\/button>/);
+  assert.equal(Object.keys(CR).length, 3);
+  assert.match(html, /<button id="leathersOpen" class="lopen">See every leather and stitch up close<\/button>/);
   const label = html.match(/<dialog id="leathers" aria-labelledby="(\w+)">/);
   assert.ok(label, 'dialog');
   assert.match(html, new RegExp(`<h2 id="${label[1]}">[^<]+</h2>`));
   assert.match(html, /<button id="leathersClose" class="lclose" aria-label="Close">/);
 });
 
-test('the front page opens the planner, each style and each mix, and every picture it shows exists', () => {
-  assert.ok((home.match(/href="planner\.html"/g) || []).length >= 3, 'Open the planner links');
-  for (const s of ['tophandle', 'twohandle', 'crossbody', 'tote', 'box', 'bucket', 'pouch']) assert.match(home, new RegExp(`href="planner\\.html#style=${s}"`), s);
-  for (let i = 0; i < MIXES.length; i++) assert.match(home, new RegExp(`href="planner\\.html#mix=${i}"`), 'mix ' + i);
+test('the front page opens the planner, each style, each idea and the open bag, and every picture it shows exists', () => {
+  assert.ok((home.match(/href="planner\.html"/g) || []).length >= 2, 'Open the planner links');
+  assert.equal(Object.keys(STYLES).length, 7);
+  for (const s of Object.keys(STYLES)) assert.match(home, new RegExp(`href="planner\\.html#style=${s}"`), s);
+  assert.equal(MIXES.length, 21);
+  for (let i = 0; i < MIXES.length; i++) assert.match(home, new RegExp(`href="planner\\.html#mix=${i}"`), 'idea ' + i);
+  assert.match(home, /href="planner\.html#tab=inside"/);
   const pics = [...home.matchAll(/<img[^>]* src="\.\/([^"]+)"/g)].map((m) => m[1]);
-  assert.ok(pics.length >= 28, 'pictures: ' + pics.length);
-  for (const k of Object.keys(LT)) assert.ok(pics.includes(`src/home/leather-${k}.jpg`), 'a picture of ' + k);
+  for (let i = 0; i < MIXES.length; i++) assert.ok(pics.includes(`src/home/mix${i}.jpg`), 'a picture of idea ' + i);
+  for (const s of Object.keys(STYLES)) assert.ok(pics.includes(`src/home/${s}.jpg`), 'a picture of the ' + s);
+  for (const k of [...Object.keys(LT), ...Object.keys(CR)]) assert.ok(pics.includes(`src/home/leather-${k}.jpg`), 'a picture of ' + k);
   for (const f of new Set(pics)) assert.ok(existsSync(new URL('../' + f, import.meta.url)), f + ' exists');
+  // each picture is the size the page says it is, so nothing jumps as it loads
+  for (const tag of home.match(/<img[^>]*>/g)) {
+    const [, f] = tag.match(/ src="\.\/([^"]+)"/) || [];
+    if (!f || !/\.(jpg|png)$/.test(f)) continue;
+    const { w, h } = imageSize(new URL('../' + f, import.meta.url));
+    assert.equal(`${tag.match(/ width="(\d+)"/)?.[1]}x${tag.match(/ height="(\d+)"/)?.[1]}`, `${w}x${h}`, f);
+  }
   for (const tag of home.match(/<img[^>]*>/g)) assert.match(tag, /alt="[^"]*"/, 'every picture has alt text: ' + tag.slice(0, 60));
   assert.match(home, /<button class="btn line install-btn" type="button" hidden>/);
   assert.match(home, /<script type="module" src="\/src\/home\.js"><\/script>/);

@@ -17,10 +17,10 @@ export function fitChecks(g, opts) {
       name: 'Twist-lock on the flap',
       ok: g.F >= need && g.H - g.F >= 3,
       detail: g.F < need
-        ? `The flap is ${g.F.toFixed(1)} cm; a twist-lock ring needs at least ${need} cm of flap to sit inside the stitch line.`
+        ? `The flap is ${g.F.toFixed(1)} cm; a twist-lock's slotted plate needs at least ${need} cm of flap to sit inside the stitch line.`
         : g.H - g.F < 3
-          ? `The flap covers almost all of the front, so there is no room below it for the clasp plate. Shorten the flap to ${(g.H - 3).toFixed(1)} cm or less.`
-          : `Fits: ${g.F.toFixed(1)} cm of flap for the ring and ${(g.H - g.F).toFixed(1)} cm of front below it for the plate.`,
+          ? `The flap covers almost all of the front, so there is no room below it for the lock. Shorten the flap to ${(g.H - 3).toFixed(1)} cm or less.`
+          : `Fits: ${g.F.toFixed(1)} cm of flap for the slotted plate and ${(g.H - g.F).toFixed(1)} cm of front below it for the lock.`,
     });
   }
   if (opts.hasFlap && opts.clasp === 'snap') {

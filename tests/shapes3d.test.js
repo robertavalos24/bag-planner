@@ -2,7 +2,7 @@
 // its panel.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { densify, wallGeometry, bandGeometry, quiltLines, panelGeometry } from '../src/shapes3d.js';
+import { densify, wallGeometry, bandGeometry, quiltLines, panelGeometry, gussetGeometry } from '../src/shapes3d.js';
 
 // the triangles of g whose front faces towards centre(m), m being the triangle's middle
 function inward(g, centre) {
@@ -33,6 +33,19 @@ test("a bucket's wall faces out all the way round, its uv in cm round the wall a
   for (let i = 0; i < uv.length; i += 2) { umax = Math.max(umax, uv[i]); vmax = Math.max(vmax, uv[i + 1]); }
   assert.ok(Math.abs(umax - Math.PI * 12) < 1e-4, 'half way round the top, from the seam at the back');
   assert.ok(Math.abs(vmax - Math.hypot(20, 2)) < 1e-4, 'up the slant');
+});
+
+test("a gusset faces out of the bag, and its grain runs up both sides from the middle of the base", () => {
+  // the U of a bag 20 cm wide and 10 cm tall: down the left side, across the base and up the right
+  const path = densify([[-10, 10], [-10, 0], [10, 0], [10, 10]], 1), g = gussetGeometry(path, 8, { nz: 4 });
+  assert.equal(inward(g, (m) => [0, 5, m[2]]).n, 0);
+  const p = g.attributes.position.array, uv = g.attributes.uv.array, at = {};
+  for (let i = 0; i < uv.length / 2; i++) at[[p[3 * i], p[3 * i + 1], p[3 * i + 2]].map((v) => Math.round(v)).join(',')] = [uv[2 * i], uv[2 * i + 1]];
+  assert.deepEqual(at['0,0,-4'], [-4, 0], 'the middle of the base, at the back edge');
+  assert.deepEqual(at['0,0,4'], [4, 0], 'across the depth in cm');
+  assert.deepEqual(at['-10,10,0'], [0, 20], 'the top of the left side: 10 cm of base, then 10 cm up');
+  assert.deepEqual(at['10,10,0'], at['-10,10,0'], 'the right side runs up the same way');
+  assert.ok(at['10,4,0'][1] < at['10,8,0'][1], 'further up the side is further up the grain');
 });
 
 test('a strap faces out on every side, ends included, and its uv runs along it in cm', () => {
