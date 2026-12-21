@@ -6,7 +6,8 @@ import * as THREE from 'three';
 import { studioEnvironment } from './studio.js';
 import { LT, CR, MAT, isCrochet, paletteOf, nearestColour, colourName, leatherFacts, crochetFacts } from './data.js';
 import { rnd, grainCanvas } from './grain.js';
-import { leatherMaterial, disposeMaterial } from './leather-material.js';
+import { leatherMaterial, bobbleMaterial, bobbleShadowMaterial, disposeMaterial } from './leather-material.js';
+import { bobbleSites, bobbleMeshes } from './bobbles.js';
 
 const W = 8, H = 6; // the sample piece, in cm; its grain is the same size as on the bag
 const $ = (id) => document.getElementById(id);
@@ -51,7 +52,13 @@ function studio() {
     scene.add(key);
     const mesh = new THREE.Mesh(pieceGeometry());
     scene.add(mesh);
-    S = { renderer, scene, key, mesh, cam: new THREE.PerspectiveCamera(26, 1, 1, 100), mats: new Map(), w: 0, h: 0 };
+    // the bobbles of bobble stitch stand on the piece as shapes of their own, as on the bag: three in one row and
+    // two in the next; they are shown only on that stitch's sample
+    const bobbles = new THREE.Group();
+    bobbles.add(...bobbleMeshes(bobbleSites(mesh.geometry, { v0: 0.625 }), bobbleMaterial('#888888'), bobbleShadowMaterial()));
+    bobbles.visible = false;
+    scene.add(bobbles);
+    S = { renderer, scene, key, mesh, bobbles, bobCol: '', cam: new THREE.PerspectiveCamera(26, 1, 1, 100), mats: new Map(), w: 0, h: 0 };
   } catch (e) {
     S = false;
   }
@@ -88,6 +95,12 @@ function paint(canvas, k, col, a, fill) {
   cam.lookAt(0, 0, 0);
   cam.updateProjectionMatrix();
   s.mesh.material = sampleMat(k, col);
+  s.bobbles.visible = k === 'bobble';
+  if (s.bobbles.visible && s.bobCol !== col) {
+    const domes = s.bobbles.children[0];
+    domes.material.dispose();
+    domes.material = bobbleMaterial((s.bobCol = col));
+  }
   s.key.position.set(a * 9, 5, 7);
   s.renderer.render(s.scene, cam);
   const x = canvas.getContext('2d');
@@ -96,9 +109,9 @@ function paint(canvas, k, col, a, fill) {
   return true;
 }
 
-// the flat grain, cropped to fill a canvas, where WebGL is not available
+// the flat grain, cropped to fill a canvas, where WebGL is not available (bobble stitch with its bobbles drawn in)
 function flat(c, k, col) {
-  const g = grainCanvas(k, col), N = g.width, s = Math.min(N, (N * c.width) / c.height);
+  const g = grainCanvas(k, col, undefined, k === 'bobble'), N = g.width, s = Math.min(N, (N * c.width) / c.height);
   c.getContext('2d').drawImage(g, 0, 0, s, (s * c.height) / c.width, 0, 0, c.width, c.height);
 }
 // size a canvas to its place on the page, in device pixels; false while it is not shown

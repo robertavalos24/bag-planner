@@ -6,7 +6,7 @@
 // pocket; handles are wrapped round rings held by leather loops; the twist-lock has a turn piece that passes
 // through a slotted plate; stitches are plump, slanted thread; and the bag sits in its own soft contact shadow.
 // A part can be leather (its grain, shine and clear coat) or crochet (thick, soft-edged and unstitched), from
-// the same materials as the samples.
+// the same materials as the samples; the bobbles of bobble stitch stand on their pieces as shapes of their own.
 //
 // Lengths are in cm: x across the bag, y up, z out of the front; the base sits on y = 0.
 import * as THREE from 'three';
@@ -14,7 +14,8 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { MAT, isCrochet, hasFlap, leatherOf, thickOf } from './data.js';
 import { roundPoly, subPath } from './geometry.js';
 import { geo, frontBase, flapOutline, flapStitch, frontStitch, logoPlace, hasChain } from './pattern.js';
-import { leatherMaterial, disposeMaterial, withUv2 } from './leather-material.js';
+import { leatherMaterial, bobbleMaterial, bobbleShadowMaterial, disposeMaterial, withUv2 } from './leather-material.js';
+import { BOBBLE, bobbleSites, bobbleMeshes, placeBobbles } from './bobbles.js';
 import { panelGeometry, patchGeometry, gussetGeometry, wallGeometry, beadGeometry, bandGeometry, bandFrames, bulge, gussetBow, pathFrame, densify, cmUV, quiltLift, quiltLines, spanAt, swell } from './shapes3d.js';
 
 /* ---------- materials, kept from one build to the next ---------- */
@@ -228,8 +229,20 @@ export function buildBag(st, group) {
       return m;
     });
   };
-  // a piece: its grain side out and the lining in; unlined crochet shows the same stitches inside
-  const shell = (geom, part, parent = group) => {
+  // Bobble stitch: its bobbles stand on a piece as shapes of their own (bobbles.js). A piece worked in it is noted
+  // with its place on the bag, and whatever is laid on that place later (a handle's end, the flap, a lock, a logo
+  // plate) marks the room it takes there: the bobbles are set last of all, clear of everything.
+  const bobbled = [], taken = {}, reach = BOBBLE.a + 0.3;
+  const room = (place, test) => { (taken[place] || (taken[place] = [])).push(test); };
+  // the room a box takes (from z0 to z1 only if given), and the room over an outline in x and y; a bobble's reach is added
+  const boxRoom = (x0, x1, y0, y1, z0 = -Infinity, z1 = Infinity) => (p) => p[0] > x0 - reach && p[0] < x1 + reach && p[1] > y0 - reach && p[1] < y1 + reach && p[2] > z0 - reach && p[2] < z1 + reach;
+  const within = (pl, x, y) => { let c = false; for (let i = 0, j = pl.length - 1; i < pl.length; j = i++) { const [xi, yi] = pl[i], [xj, yj] = pl[j]; if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c; } return c; };
+  const polyRoom = (pl) => (p) => [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]].some(([i, j]) => within(pl, p[0] + i * reach, p[1] + j * reach));
+  let mouthOf = null; // how far a pouch's sides part at (x, y) when its zip is open
+  // a piece: its grain side out and the lining in; unlined crochet shows the same stitches inside. place: where on
+  // the bag the piece is, if it carries bobbles when it is worked in bobble stitch (around: see bobbleSites)
+  const shell = (geom, part, parent = group, place = null, around = null) => {
+    if (place && typeOf(part) === 'bobble') bobbled.push({ geom, part, parent, place, around });
     if (isC(part) && st.lining === 'none') { add(geom, leather(part, true), true, parent); return; }
     add(geom, leather(part), true, parent);
     add(geom, lining(part), false, parent);
@@ -294,11 +307,13 @@ export function buildBag(st, group) {
     [lidP, lid] = hinge(group, H, -D / 2 + r2);
     [flapP, flapG] = hinge(lid, yF, D / 2);
     poses.push((v) => { const a = ease((v - 0.14) / 0.86); lidP.rotation.x = -1.95 * a; flapP.rotation.x = -1.2 * a; });
+    room('front', polyRoom(fo)); // the flap lies over the front
   }
 
   if (bucket) {
     const wall = wallGeometry(R1, R2, H, { rows: q ? Math.ceil(H / 0.4) : 6, lift: qWall });
-    shell(wall, 'body');
+    const slant = Math.hypot(H, R2 - R1);
+    shell(wall, 'body', group, 'wall', (v) => 2 * Math.PI * (R1 + ((R2 - R1) * v) / slant));
     dim(wall);
     const base = new THREE.CircleGeometry(R1, 96), bu = base.attributes.uv;
     base.rotateX(Math.PI / 2); // faces down; its lining faces up, into the bag
@@ -330,15 +345,15 @@ export function buildBag(st, group) {
   } else {
     const nx = fine(36, g.W), ny = fine(28, H);
     const frontG = panelGeometry(poly, { z: D / 2, dir: 1, puff: frontPuff, nx, ny, lift: qFront }), backG = panelGeometry(poly, { z: -D / 2, dir: -1, puff: backPuff, nx, ny, lift: qBack });
-    shell(frontG, 'body');
-    shell(backG, backPart);
+    shell(frontG, 'body', group, 'front');
+    shell(backG, backPart, group, 'back');
     if (!pouch) { dim(frontG); dim(backG); }
     const path = densify(poly, 1); // the U from the top left, round the base, to the top right: the seam line
     if (pouch) bead(path.map(([x, y]) => [x, y, 0]), D / 2 + 0.06, leather('body')); // a pouch's rolled seam
     else {
       const gPuff = puffOf('sides') * Math.min(H, 2 * D) * 0.6;
       const gus = gussetGeometry(path, D, { puff: gPuff });
-      shell(gus, 'sides');
+      shell(gus, 'sides', group, 'gusset');
       dim(gus);
       // the seams: a painted bead where panel and gusset meet, a leather welt, (turned) only a softened corner,
       // or on a crochet panel the round ridge of its joining stitches
@@ -378,7 +393,7 @@ export function buildBag(st, group) {
       const top = cmUV(new THREE.PlaneGeometry(g.Wt, D - r2), g.Wt, D - r2);
       top.rotateX(-Math.PI / 2);
       top.translate(0, yTop, r2 / 2);
-      shell(top, 'flap', lid);
+      shell(top, 'flap', lid, 'lid');
       // the two folds, each a quarter round about the x axis: a0 is where it starts (0 out of the front, π/2 up).
       // The back fold stays with the body and the front fold with the lid, so each is the knuckle of its hinge.
       const fold = (r, yc, zc, a0, parent) => {
@@ -390,7 +405,7 @@ export function buildBag(st, group) {
       fold(r1, yF, D / 2, 0, lid);
       fold(r2, H, -D / 2 + r2, Math.PI / 2, group);
       const dense = !!qFlap;
-      shell(panelGeometry(fo, { z: 0, dir: 1, nx: dense ? Math.ceil(g.Wt / 0.4) : 30, ny: dense ? Math.ceil(g.F / 0.4) : 18, lift: flapZ }), 'flap', flapG);
+      shell(panelGeometry(fo, { z: 0, dir: 1, nx: dense ? Math.ceil(g.Wt / 0.4) : 30, ny: dense ? Math.ceil(g.F / 0.4) : 18, lift: flapZ }), 'flap', flapG, 'flap');
       // the piece's cut edge, at the middle of its thickness: up over the back fold (on the body), along the lid
       // and over the front fold (on the lid), and down and round the flap (on the flap)
       const arc = (r, yc, zc, a0, a1, x) => Array.from({ length: 7 }, (_, i) => { const a = a0 + ((a1 - a0) * i) / 6; return [x, yc + r * Math.sin(a), zc + r * Math.cos(a)]; });
@@ -416,6 +431,7 @@ export function buildBag(st, group) {
       // front. Opening it runs the slider to the other end, then parts the top edges like a mouth.
       const zw = g.Wt - 1.2, A = Math.min(g.Wt * 0.17, 4.2), half = D / 2, N = 40, xs = zw / 2 - 1.4;
       const mouth = (x, y) => { const u = Math.max(0, 1 - ((2 * x) / g.Wt) ** 2), v = Math.max(0, (y - 0.3 * H) / (0.7 * H)); return A * Math.pow(u, 0.75) * v * v; };
+      mouthOf = mouth;
       const panels = [[frontG, 1], [backG, -1]].map(([gm, s]) => ({ gm, s, p0: Float32Array.from(gm.attributes.position.array) }));
       const teeth = keep('zip|teeth|' + st.hwFinish, () => {
         const c = document.createElement('canvas'), x = c.getContext('2d');
@@ -571,6 +587,7 @@ export function buildBag(st, group) {
       const i0 = all.findIndex((p) => p[1] > H + 0.05), i1 = all.length - 1 - [...all].reverse().findIndex((p) => p[1] > H + 0.05);
       const below = (pts) => pts.filter((p) => p[1] < H - 0.05);
       const [hp, hi] = hinge(group, H, zs * zr);
+      for (const x of [-a, a]) room(zs > 0 ? 'front' : 'back', boxRoom(x - sw / 2, x + sw / 2, H - 4, H + 1));
       for (const tail of [[...below(all.slice(0, i0)), [-a, H]], [[a, H], ...below(all.slice(i1 + 1))]]) {
         const pts = lay(tail);
         if (chain) chainAlong(pts);
@@ -595,7 +612,9 @@ export function buildBag(st, group) {
     const yb = H + 0.5, hw = sw / 2 + 0.12, xr = outside(H) + bandT + 0.22;
     for (const sx of [1, -1]) {
       const tab = densify([[H - 3, 0], [yb + 0.15, 0]], 0.4).map(([y]) => [sx * (outside(y) + bandT / 2 + 0.1), y, 0]);
-      band(tab, tab.map(() => [sx, 0, 0]), Math.min(sw * 0.9, D > 2 ? D - 0.6 : sw), 'strap', false);
+      const tw = Math.min(sw * 0.9, D > 2 ? D - 0.6 : sw);
+      band(tab, tab.map(() => [sx, 0, 0]), tw, 'strap', false);
+      room(bucket ? 'wall' : 'gusset', boxRoom(sx > 0 ? 0 : -Infinity, sx > 0 ? Infinity : 0, H - 3, H + 2, -tw / 2, tw / 2));
       // the D-ring: its curve rises from the bar's back end over to its front end, and the bar closes it
       const ring = Array.from({ length: 13 }, (_, i) => { const f = Math.PI - (Math.PI * i) / 12; return [sx * xr, yb + hw * Math.sin(f), hw * Math.cos(f)]; });
       add(beadGeometry(ring, 0.13, true), metal);
@@ -635,6 +654,7 @@ export function buildBag(st, group) {
         const depth = two ? 1.5 : Math.min(2.2, D * 0.5), loop = cmUV(new RoundedBoxGeometry(tr * 2.1, 0.5, depth, 2, 0.14), tr * 2.1, depth);
         loop.translate(x, yTop + 0.27, z);
         add(loop, leather('strap'), true, lid);
+        room('lid', boxRoom(x - rr - 0.15, x + rr + 0.15, -Infinity, Infinity, z - depth / 2, z + depth / 2));
       }
     }
   }
@@ -647,6 +667,12 @@ export function buildBag(st, group) {
     const place = bucket
       ? (u, y, l) => { const r0 = rAt(y), a = u / r0, r = r0 + (qWall ? qWall(u, y) : 0) + l; return [Math.sin(a) * r, y, Math.cos(a) * r]; }
       : pl.pos === 'flap' ? (x, y, l) => [x, y, flapZ(x, y) + l] : pl.pos === 'back' ? (x, y, l) => [x, y, backZ(x, y) - l] : (x, y, l) => [x, y, frontZ(x, y) + l];
+    // bobbles keep clear of it (on crochet it is always a plate)
+    {
+      const pw = pl.w * 1.25 + 0.4, ph = pl.h * 1.25 + 1, where = bucket ? 'wall' : pl.pos === 'flap' ? 'flap' : pl.pos === 'back' ? 'back' : 'front';
+      if (bucket) { const c = place(pl.x, pl.y, 0), r = Math.hypot(pw, ph) / 2 + reach; room(where, (p) => Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]) < r); }
+      else room(where, boxRoom(pl.x - pw / 2, pl.x + pw / 2, pl.y - ph / 2, pl.y + ph / 2));
+    }
     // the logo as a decal bent to the surface (mirrored on the back, so it reads the right way round from behind)
     const decal = (m, l = 0.03) => {
       const geom = new THREE.PlaneGeometry(pl.w, pl.h, 12, 12), p = geom.attributes.position;
@@ -687,6 +713,9 @@ export function buildBag(st, group) {
     if (bucket) { const a = -0.5, r = R2 + 0.6; grp.position.set(Math.sin(a) * r, y, Math.cos(a) * r); grp.rotation.y = a; }
     else { const x = -W2 + 1.2; grp.position.set(x, y, (flap ? flapZ(x, y) : frontZ(x, y)) + 0.55); }
     flapG.add(grp);
+    // it hangs some 8 cm down the piece it is on, and bobbles keep out from under it
+    if (bucket) { const gx = grp.position.x, gz = grp.position.z; room('wall', (p) => Math.hypot(p[0] - gx, p[2] - gz) < 1.8 + reach && p[1] > y - 7.6 - reach); }
+    else for (const where of flap ? ['flap', 'front'] : ['front']) room(where, boxRoom(-W2 - 0.5, -W2 + 2.9, y - 7.6, y + 1));
     if (flap) poses.push(() => { grp.rotation.x = -(lidP.rotation.x + flapP.rotation.x); });
     const ring = add(new THREE.TorusGeometry(0.7, 0.12, 10, 28), metal, true, grp);
     ring.rotation.y = Math.PI / 2;
@@ -715,6 +744,7 @@ export function buildBag(st, group) {
       // a twist-lock: a slotted plate on the flap, backed by a second plate inside it; on the front, under it,
       // a base with a post and a turn piece. The turn piece passes through the slot and is turned across it to lock.
       const yL = yb + Math.min(3.1, Math.max(2.2, g.F * 0.3)), ys = yL + 0.32, pd = 0.16;
+      room('flap', boxRoom(-1.75, 1.75, yL - 1.35, yL + 1.35));
       // a flat plate w × h about (0, y) lies on the highest point of the surface under it (far = -1: the lowest)
       const rest = (zOf, w, h, y, far = 1) => far * Math.max(...[[0, 0], [-1, -1], [1, -1], [-1, 1], [1, 1], [0, 1], [0, -1]].map(([i, j]) => far * zOf((i * w) / 2, y + (j * h) / 2)));
       const zf = rest(flapZ, 3.5, 2.7, yL) + 0.02, zi = rest(flapZ, 2.9, 1.9, yL + 0.2, -1) - 0.02;
@@ -739,6 +769,7 @@ export function buildBag(st, group) {
     } else {
       // a magnetic snap: its two halves meet under the flap, and a small cap shows on the outside
       const ys = yb + 1.5, zf = flapZ(0, ys), zb = frontZ(0, ys);
+      room('flap', boxRoom(-0.62, 0.62, ys - 0.62, ys + 0.62));
       const disc = (r, h, z, parent) => { const d = add(new THREE.CylinderGeometry(r, r, h, 32), metal, true, parent); d.rotation.x = Math.PI / 2; d.position.set(0, ys, z); };
       const cap = add(new THREE.SphereGeometry(0.62, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2), metal, true, flapG);
       cap.scale.set(1, 0.45, 1);
@@ -747,6 +778,30 @@ export function buildBag(st, group) {
       disc(0.85, 0.1, zb + 0.05, group);
       disc(0.4, 0.2, zb + 0.1, group);
       disc(0.85, 0.08, zf - 0.05, flapG);
+    }
+  }
+
+  /* ---------- the bobbles of bobble stitch ---------- */
+  for (const { geom, part, parent, place, around } of bobbled) {
+    const tests = taken[place] || [], col = leatherOf(st, part).c;
+    // none under the bag, where it stands, nor where something lies on the fabric
+    const sites = bobbleSites(geom, { around, avoid: (p, n) => n[1] < -0.5 || tests.some((f) => f(p)) });
+    const pair = bobbleMeshes(sites, keep('bobble|' + col, () => bobbleMaterial(col)), keep('bobble|shadow', bobbleShadowMaterial));
+    if (!pair) continue;
+    pair[1].userData.nofit = true;
+    parent.add(...pair);
+    // a pouch's bobbles move, and lean, with its sides as the zip opens
+    if (mouthOf) {
+      const sd = place === 'front' ? 1 : -1, e = 0.05, cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], unit = (a) => { const l = Math.hypot(a[0], a[1], a[2]); return [a[0] / l, a[1] / l, a[2] / l]; };
+      // how far the side moves out at each bobble, and how that changes along x and up y
+      const bend = sites.map(({ p: [x, y] }) => [mouthOf(x, y), (mouthOf(x + e, y) - mouthOf(x - e, y)) / (2 * e), (mouthOf(x, y + e) - mouthOf(x, y - e)) / (2 * e)]);
+      poses.push((v) => {
+        const a = sd * ease((v - 0.3) / 0.7);
+        placeBobbles(pair, sites.map(({ p, n, t }, i) => {
+          const [m, gx, gy] = bend[i], b = cross(n, t), lean = (q) => [q[0], q[1], q[2] + a * (gx * q[0] + gy * q[1])], t2 = unit(lean(t));
+          return { p: [p[0], p[1], p[2] + a * m], n: unit(cross(t2, lean(b))), t: t2 };
+        }));
+      });
     }
   }
 

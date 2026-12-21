@@ -5,7 +5,8 @@
 // texture repeats every tileOf(type) cm. Centred grains (an alligator belly) have their middle at uv (0, 0).
 import * as THREE from 'three';
 import { MAT, tileOf } from './data.js';
-import { grainCanvas, normalOf, roughOf, aoOf } from './grain.js';
+import { grainCanvas, normalOf, roughOf, aoOf, crestTone } from './grain.js';
+import { bobbleShadowTexture } from './bobbles.js';
 
 function tex(canvas, type, srgb) {
   const t = new THREE.CanvasTexture(canvas), r = 1 / tileOf(type);
@@ -47,6 +48,19 @@ export function leatherMaterial(type, col, side = THREE.FrontSide) {
   // suede's nap, and the soft jersey of T-shirt yarn, catch the light at a low angle, a little paler than the colour
   if (soft) m.sheen = new THREE.Color(col).lerp(new THREE.Color('#ffffff'), L.crochet ? 0.18 : 0.3).convertSRGBToLinear();
   return m;
+}
+
+// The yarn of the bobble stitch's bobbles, which are shapes of their own (bobbles.js): the same soft, matte yarn as
+// the fabric they stand on, in the tone that fabric has on the tops of its stitches. A bobble's own colours
+// darken it down in its grooves.
+export function bobbleMaterial(col) {
+  const m = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(crestTone('bobble', col)).convertSRGBToLinear(), vertexColors: true, roughness: 0.94, metalness: 0, envMapIntensity: 0.85 });
+  m.sheen = new THREE.Color(col).lerp(new THREE.Color('#ffffff'), 0.18).convertSRGBToLinear();
+  return m;
+}
+// the soft shadow each bobble lays on the fabric round its foot
+export function bobbleShadowMaterial() {
+  return new THREE.MeshBasicMaterial({ color: 0x000000, map: bobbleShadowTexture(), transparent: true, opacity: 0.4, depthWrite: false, toneMapped: false });
 }
 
 const TEX_KEYS = ['map', 'bumpMap', 'alphaMap', 'normalMap', 'roughnessMap', 'emissiveMap', 'aoMap', 'clearcoatMap', 'clearcoatNormalMap'];

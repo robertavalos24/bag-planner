@@ -14,7 +14,7 @@ function rrect(x,X,Y,w,h,r){x.beginPath();if(x.roundRect)x.roundRect(X,Y,w,h,r);
 
 // Crochet in T-shirt yarn: fat, soft strands. Strands are drawn level by level, from their edges up to their
 // crests, so strands drawn together join into one surface, and each new stitch lies over the ones before it.
-function crochet(type,N,x,noise){
+function crochet(type,N,x,noise,drawn){
  x.fillStyle='#262626';x.fillRect(0,0,N,N);x.lineCap='round';
  const grey=v=>{const g=Math.round(255*v);return `rgb(${g},${g},${g})`};
  // round strands of half-width r along segs ([x0, y0, x1, y1] each), rising from height lo at their edges to hi
@@ -28,11 +28,13 @@ function crochet(type,N,x,noise){
   const ribs=5,rows=9,P=N/ribs,h=N/rows;
   for(let j=rows+1;j>=-2;j--)for(let i=-1;i<=ribs;i++)vee((i+0.5)*P,(j+0.5)*h,P,h,0.17*P,0.24,1);
  }else{
-  // single crochet: rows of small stitches, each row a little along from the one under it. Under bobbles it
-  // lies lower, as the ground they stand on.
-  const bob=type==='bobble',sts=8,rows=bob?8:9,P=N/sts,h=N/rows,step=bob?0.5:4/9,hi=bob?0.58:1;
+  // single crochet: rows of small stitches, each row a little along from the one under it. The bobble stitch is
+  // worked on the same ground, with a bobble on every second stitch of every second row. On the 3D bag and the
+  // samples its bobbles are shapes of their own (bobbles.js); they are drawn in here only for a flat picture of
+  // the stitch (drawn), on a ground that lies lower, under them.
+  const bob=type==='bobble',sts=8,rows=bob?8:9,P=N/sts,h=N/rows,step=bob?0.5:4/9,hi=bob&&drawn?0.58:1;
   for(let j=rows+1;j>=-2;j--)for(let i=-2;i<=sts+1;i++)vee((i+0.5+(((j*step)%1)+1)%1)*P,(j+0.5)*h,P,h*0.9,0.2*P,0.22,hi);
-  if(bob){
+  if(bob&&drawn){
    // a bobble: five strands side by side, gathered at their ends, the middle ones the longest and highest.
    // Four across and four up, every other row half a step along.
    const n=4,B=N/n,Rb=0.34*B,K=18;
@@ -48,7 +50,7 @@ function crochet(type,N,x,noise){
  noise(N*5,.035);
 }
 
-function heightCanvas(type){
+function heightCanvas(type,drawn){
  const N=resOf(type),c=canvas(N),x=c.getContext('2d',{willReadFrequently:true}),R=rnd(7);
  const noise=(n,a)=>{for(let i=0;i<n;i++){x.fillStyle=R()>.5?`rgba(255,255,255,${a})`:`rgba(0,0,0,${a})`;x.fillRect(R()*N,R()*N,1+R()*2,1+R()*2)}};
  // pebbles packed edge to edge, as they are on a real grain: each a dome rising from the crease round it
@@ -71,7 +73,7 @@ function heightCanvas(type){
   return out;
  };
  const paint=(H,lo,hi)=>{const img=x.createImageData(N,N),d=img.data;for(let i=0;i<N*N;i++){d[i*4]=d[i*4+1]=d[i*4+2]=lo+(hi-lo)*H[i];d[i*4+3]=255}x.putImageData(img,0,0)};
- if(MAT[type].crochet)crochet(type,N,x,noise);
+ if(MAT[type].crochet)crochet(type,N,x,noise,drawn);
  else if(type==='pebbled'){paint(cells(64,0.95,0.25,false),50,235);noise(5000,.06)}
  // tumbled: big soft grains with smaller ones among them, as the drum leaves it
  else if(type==='tumbled'){const a=cells(18,1.1,0.45,true),b=cells(44,0.9,0.3,true);for(let i=0;i<a.length;i++)a[i]=0.62*a[i]+0.38*b[i];paint(a,90,232);noise(5000,.05)}
@@ -164,7 +166,8 @@ function heightCanvas(type){
  return c;
 }
 const hCache={},dCache={},aCache=new Map();
-export const heightOf=type=>hCache[type]||(hCache[type]=heightCanvas(type));
+// drawn: with the bobble stitch's bobbles drawn in, for a flat picture of it
+export const heightOf=(type,drawn=false)=>{const k=drawn?type+'+':type;return hCache[k]||(hCache[k]=heightCanvas(type,drawn))};
 
 // How strongly each grain tilts the surface for the light (its relief), and how much shinier its high points
 // are than its hollows (glazed scale tops, worn pebble tops).
@@ -231,11 +234,18 @@ function markings(x,N){
  }
  x.globalCompositeOperation='multiply';x.drawImage(m,0,0);x.globalCompositeOperation='source-over';
 }
-// the leather in colour col, one repeat of its grain; size defaults to the grain's own resolution
-export function grainCanvas(type,col,size=resOf(type)){
- const key=type+col+size;
+// the tone of dye col on the highest points of type's grain, as grainCanvas paints it there: the yarn colour of
+// the bobble stitch's bobbles, which stand on the fabric as shapes of their own (bobbles.js)
+export function crestTone(type,col){
+ const k=OVERLAY[type]??.3,n=parseInt(col.slice(1),16);
+ return '#'+[16,8,0].map(s=>{const c=((n>>s)&255)/255;return Math.round(255*(c+k*((c<.5?2*c:1)-c))).toString(16).padStart(2,'0')}).join('');
+}
+// the leather in colour col, one repeat of its grain; size defaults to the grain's own resolution.
+// drawn: as a flat picture that stands on its own, not as the colour of a 3D surface (see heightOf)
+export function grainCanvas(type,col,size=resOf(type),drawn=false){
+ const key=type+col+size+(drawn?'+':'');
  if(aCache.has(key)){const c=aCache.get(key);aCache.delete(key);aCache.set(key,c);return c}
- const c=canvas(size),x=c.getContext('2d'),R=rnd(11+type.length*7),h=heightOf(type);
+ const c=canvas(size),x=c.getContext('2d'),R=rnd(11+type.length*7),h=heightOf(type,drawn);
  x.fillStyle=col;x.fillRect(0,0,size,size);
  for(let i=0;i<10;i++){const px=R()*size,py=R()*size,r=size*(0.12+R()*0.22),dark=i%2;
   wrap(size,px,py,r,(X,Y)=>{const g=x.createRadialGradient(X,Y,0,X,Y,r);g.addColorStop(0,dark?'rgba(0,0,0,.024)':'rgba(255,255,255,.02)');g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(X-r,Y-r,2*r,2*r)})}
