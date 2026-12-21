@@ -30,44 +30,65 @@ export const SL = [
 ];
 export const sliderFor = (k, style) => SL.find((s) => s.k === k && (!s.show || s.show(style)));
 
+// Each leather: how it looks (rough: 0 glassy to 1 matte, clear: clear-coat gloss), its usual thickness in mm,
+// extra to buy for waste (waste), whether it needs stiffener (stiff), how much a panel in it bows (puff, a fraction
+// of the panel's smaller side), and for exotics the size of one skin in cm (skin). The grain repeats every
+// tile cm (10 unless given); centred grains are laid out from the middle of each panel, as a belly is.
 export const LT = {
-  pebbled: { n: 'Pebbled calfskin', look: 'Soft, matte, irregular raised grain', thick: 1.6, rough: 0.78, bump: 0.09, clear: 0, waste: 1.25, stiff: true, edges: 'Paint the edges',
+  pebbled: { n: 'Pebbled calfskin', look: 'Soft, matte, irregular raised grain', thick: 1.6, rough: 0.78, clear: 0, waste: 1.25, stiff: true, puff: 0.018, edges: 'Paint the edges',
     feel: 'Supple and scratch-hiding. Relaxes a little with use, so the bag softens at the sides.',
     tips: ['Back the front, back + flap and gusset with 0.8 mm stiffener for a crisp shape.', 'Edges sand and burnish poorly on chrome-tanned grain: use edge paint in two or three coats.', 'Mark on the flesh side; the grain hides most scratches.'] },
-  fine: { n: 'Fine-grain embossed calfskin', look: 'Tight cross-hatched emboss, light sheen', thick: 1.4, rough: 0.48, bump: 0.035, clear: 0.25, waste: 1.2, stiff: false, edges: 'Paint the edges',
+  fine: { n: 'Fine-grain embossed calfskin', look: 'Tight cross-hatched emboss, light sheen', thick: 1.4, rough: 0.48, clear: 0.25, waste: 1.2, stiff: false, puff: 0.01, edges: 'Paint the edges',
     feel: 'Stiff, light and holds sharp corners and straight lines without stiffener. Very scratch resistant.',
     tips: ['Holds its own shape: stiffener is optional, only on bags over 32 cm.', 'Shows every misplaced hole, so punch with a guide and a fresh iron.', 'Edge paint gives the cleanest finish.'] },
-  tumbled: { n: 'Tumbled bull calf', look: 'Large, flat, slouchy pebble', thick: 1.8, rough: 0.82, bump: 0.12, clear: 0, waste: 1.3, stiff: true, edges: 'Paint the edges',
+  tumbled: { n: 'Tumbled bull calf', look: 'Large, flat, slouchy pebble', thick: 1.8, rough: 0.82, clear: 0, waste: 1.3, stiff: true, puff: 0.03, edges: 'Paint the edges',
     feel: 'Heavier and softer than pebbled calf. The bag will slump a little unless it is reinforced.',
     tips: ['Use 1 mm stiffener in the body and 0.5 mm in the flap.', 'Grain varies across the hide: cut front and flap from the same area so they match.', 'Skive the fold lines to half thickness.'] },
-  box: { n: 'Box calf', look: 'Smooth, glazed, high shine', thick: 1.2, rough: 0.16, bump: 0.004, clear: 0.9, waste: 1.35, stiff: true, edges: 'Paint the edges',
+  box: { n: 'Box calf', look: 'Smooth, glazed, high shine', thick: 1.2, rough: 0.16, clear: 0.9, waste: 1.35, stiff: true, puff: 0.008, edges: 'Paint the edges',
     feel: 'Classic polished leather that deepens to a patina. Shows scratches and water spots.',
     tips: ['Never mark the grain side: transfer every line from the flesh side.', 'Keep glue off the shiny face; mask with tape while gluing edges.', 'Use 0.8 mm stiffener so the panels stay glassy-flat. Buy extra to work around marks.'] },
-  vegtan: { n: 'Smooth vegetable-tanned', look: 'Satin finish, darkens to a patina', thick: 2.0, rough: 0.5, bump: 0.012, clear: 0.15, waste: 1.25, stiff: false, edges: 'Edges burnish',
+  vegtan: { n: 'Smooth vegetable-tanned', look: 'Satin finish, darkens to a patina', thick: 2.0, rough: 0.5, clear: 0.15, waste: 1.25, stiff: false, puff: 0.01, edges: 'Edges burnish',
     feel: 'Firm and structured on its own; the colour deepens in sunlight and with handling.',
     tips: ['Edges sand, dye and burnish beautifully: no edge paint needed.', 'Takes a blind deboss or foil stamp best of any leather: dampen it first.', 'Water-marks easily; condition after assembly.'] },
-  croc: { n: 'Croc-embossed calfskin', look: 'Embossed belly-scale pattern, glossy', thick: 1.4, rough: 0.3, bump: 0.1, clear: 0.6, waste: 1.45, stiff: true, edges: 'Paint the edges',
+  croc: { n: 'Croc-embossed calfskin', look: 'Embossed belly-scale pattern, glossy', thick: 1.4, rough: 0.3, clear: 0.6, waste: 1.45, stiff: true, puff: 0.01, edges: 'Paint the edges',
     feel: 'Dramatic exotic look on calfskin. The emboss flattens if it is ironed or pressed hard.',
     tips: ['Line up the scale columns down the front and the flap. Cut the front first, then match the flap to it.', 'Allow about 45% extra leather to match the scales.', 'Glue with a roller, not a press, so the emboss is not crushed.'] },
-  ostrich: { n: 'Ostrich-embossed calfskin', look: 'Raised quill bumps on fine grain', thick: 1.4, rough: 0.55, bump: 0.1, clear: 0.1, waste: 1.4, stiff: true, edges: 'Paint the edges',
+  ostrich: { n: 'Ostrich-embossed calfskin', look: 'Raised quill bumps on fine grain', thick: 1.4, rough: 0.55, clear: 0.1, waste: 1.4, stiff: true, puff: 0.015, edges: 'Paint the edges',
     feel: 'Textured and forgiving, with a quill pattern that hides wear.',
     tips: ['Centre the densest quill area on the front panel and flap.', 'Holes that land on a quill look uneven: shift the iron by half a tooth if needed.', 'Back with 0.8 mm stiffener.'] },
-  suede: { n: 'Suede', look: 'Velvety, matte nap', thick: 1.2, rough: 1, bump: 0.01, clear: 0, waste: 1.3, stiff: true, edges: 'Bind or turn the edges',
+  suede: { n: 'Suede', look: 'Velvety, matte nap', thick: 1.2, rough: 1, clear: 0, waste: 1.3, stiff: true, puff: 0.028, edges: 'Bind or turn the edges',
     feel: 'Soft and rich, but marks and stains easily and has no structure of its own.',
     tips: ['Needs stiffener everywhere and smooth-leather edge binding or turned edges.', 'Brush the nap one way on every piece and cut all pieces in the same direction.', 'Use a seam allowance of 6 to 8 mm and turned seams rather than painted edges.'] },
+  python: { n: 'Python', look: 'Overlapping diamond scales with faint natural markings', thick: 1.0, rough: 0.45, clear: 0.35, waste: 1.5, stiff: true, puff: 0.012, edges: 'Paint the edges', exotic: true, skin: { w: 35, l: 300 },
+    feel: 'Thin, supple and light, with scales that lift slightly where it bends. Bought backed, it cuts and stitches like a fine calfskin.',
+    tips: ['Cut every piece with the scales pointing down the bag, so they lie flat and do not catch.', 'Buy it backed (laminated) to about 1 mm; bare python is about 0.5 mm, stretches, and tears at the holes.', 'Skins are long and narrow, about 30 to 40 cm at the widest: lay the front and flap across the widest part, and the gusset and handles along the length.', 'Brush the scales flat towards the tail before gluing, and seal any lifted tips with a thin coat of finish.'] },
+  lizard: { n: 'Lizard', look: 'Tiny, even, tile-like scales, glazed', thick: 1.0, rough: 0.35, clear: 0.55, waste: 1.6, stiff: true, puff: 0.01, edges: 'Paint the edges', exotic: true, skin: { w: 22, l: 50 },
+    feel: 'Small, even scales with a glazed shine. Skins are small, so it suits small bags, flaps, handles and trim.',
+    tips: ['A skin is only about 20 to 25 cm across the belly: check the fit list below, or use lizard for the flap, handles and trim.', 'Bare lizard is about 0.5 mm thick: have it backed to about 1 mm before cutting.', 'Line the scale rows up level across the front, flap and gusset.', 'Use a fine iron (2.7 or 3 mm) and a thin thread; big holes split the small scales.'] },
+  stingray: { n: 'Stingray (shagreen)', look: 'Tightly packed glassy beads', thick: 1.2, rough: 0.25, clear: 0.75, waste: 1.7, stiff: false, puff: 0.005, edges: 'Bind or turn the edges', exotic: true, skin: { w: 20, l: 25 },
+    feel: 'As hard as glass on the surface and nearly impossible to scratch or tear. It will not fold or bend tightly.',
+    tips: ['Pricking irons will not go through the beads: drill the holes with a 1 to 1.2 mm bit, or grind the beads flat along the stitch line first.', 'Cut it with a fine saw blade, a rotary tool or heavy shears, not a knife, and wear a mask: the dust is sharp.', 'The cut edge cannot be burnished: fold a thin leather binding over it, or turn the edges.', 'One skin gives a panel about 20 × 25 cm. Centre the white pearl on the flap or front, or cut around it.'] },
+  gator: { n: 'Alligator', look: 'Rectangular belly scales, largest in the middle', thick: 1.2, rough: 0.25, clear: 0.85, waste: 1.8, stiff: true, puff: 0.008, edges: 'Paint the edges', exotic: true, tile: 36, centred: true, skin: { w: 38, l: 90 },
+    feel: 'The classic exotic: firm, glossy belly scales that soften slowly with use. Sold by the skin and priced by its width across the belly.',
+    tips: ['Centre the widest belly scales down the front and the flap; cut the gusset and handles from the sides and tail.', 'Skins are sold by their width across the belly in centimetres: a 35 to 40 cm skin makes the front of a 28 cm bag.', 'Glazed alligator cracks if it is creased or heated: glue with a thin roller coat and clamp with felt, never an iron.', 'Punch between the scale ridges where you can, with a 3.38 or 3.85 mm iron; holes through a ridge look uneven.'] },
 };
+// how many cm the grain takes to repeat
+export const tileOf = (k) => LT[k].tile || 10;
 // What a leather is like to look at and to work, in a few words, for the leather samples.
 export function leatherFacts(k) {
   const t = LT[k];
   const finish = k === 'suede' ? 'Velvet nap, no shine' : t.clear >= 0.8 ? 'High gloss' : t.rough < 0.4 ? 'Glossy' : t.rough < 0.7 ? 'Satin' : 'Matte';
   const oz = (THICK.find(([mm]) => mm === t.thick) || [])[1];
-  return {
+  const f = {
     finish,
     shape: t.stiff ? 'Needs stiffener' : 'Holds its shape',
     edges: t.edges,
     thick: `${t.thick.toFixed(1)} mm${oz ? ` (${oz} oz)` : ''}`,
     extra: `Buy ${Math.round((t.waste - 1) * 100)}% extra`,
   };
+  // exotics come as whole skins, priced by the skin
+  if (t.skin) f.skin = `Sold by the skin, about ${t.skin.w} × ${t.skin.l} cm`;
+  return f;
 }
 // The parts of a bag that can have their own leather. '' in a part's setting means "the same as the body".
 export const PARTS = ['body', 'sides', 'flap', 'strap'];
@@ -97,6 +118,7 @@ export const MIXES = [
   { n: 'Heritage', d: 'Natural veg-tan with chestnut trim', body: ['vegtan', '#d9b48a'], sides: ['vegtan', '#7a4320'], strap: ['vegtan', '#7a4320'] },
   { n: 'Soft suede', d: 'Taupe suede, smooth chestnut gusset and straps', body: ['suede', '#8b7d6b'], sides: ['fine', '#7a4320'], strap: ['fine', '#7a4320'] },
   { n: 'Colour block', d: 'Navy body, chalk gusset, oxblood flap and handles', body: ['fine', '#22304a'], sides: ['fine', '#e6ded0'], flap: ['fine', '#5e1b1e'], strap: ['fine', '#5e1b1e'] },
+  { n: 'Python flap', d: 'Black box calf with a natural python flap', body: ['box', '#1f1d1d'], flap: ['python', '#d9b48a'] },
 ];
 export const LCOL = [['Gold tan', '#a8692e'], ['Chestnut', '#7a4320'], ['Black', '#1f1d1d'], ['Taupe', '#8b7d6b'], ['Chalk', '#e6ded0'], ['Orange', '#d4601f'], ['Oxblood', '#5e1b1e'], ['Forest', '#2f5a3c'], ['Navy', '#22304a'], ['Natural', '#d9b48a']];
 export const EDGE = [['Match the leather', ''], ['Black', '#1b1918'], ['Oxblood', '#5a1418'], ['Tan', '#a8662f'], ['Cream', '#eadfc8'], ['Navy', '#1e2a44'], ['Red', '#b3202a']];

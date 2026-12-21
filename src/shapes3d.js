@@ -1,0 +1,253 @@
+// The bag's soft shapes for the 3D view. Real leather panels are not flat: held at their seams, they bow out a
+// little in the middle, more in soft leathers than in stiff ones. So a panel is filled with a grid, row by row
+// between the left and right edges of its outline, and each point is moved out by how far the panel bows there.
+// The gusset bows out along its length (never through the base), and every seam and edge is a rounded bead.
+// Lengths are in cm and so are uv coordinates, so a leather's grain has the same size on every part.
+import * as THREE from 'three';
+
+// How far a panel bows at t (0 to 1 across it): nothing at the seams, rising quickly, nearly flat across the middle.
+export const swell = (t) => {
+  if (!(t > 0 && t < 1)) return 0;
+  const s = Math.sin(Math.PI * t);
+  return s * (2 - s);
+};
+const smooth = (t) => { const c = Math.max(0, Math.min(1, t)); return c * c * (3 - 2 * c); };
+
+export function yRange(poly) {
+  let lo = Infinity, hi = -Infinity;
+  for (const p of poly) { lo = Math.min(lo, p[1]); hi = Math.max(hi, p[1]); }
+  return [lo, hi];
+}
+// The left and right edges of a closed outline at height y. Bag outlines cross each height once on each side.
+export function spanAt(poly, y) {
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    const [x1, y1] = poly[i], [x2, y2] = poly[(i + 1) % poly.length];
+    if (y < Math.min(y1, y2) || y > Math.max(y1, y2)) continue;
+    if (y1 === y2) { lo = Math.min(lo, x1, x2); hi = Math.max(hi, x1, x2); continue; }
+    const x = x1 + ((x2 - x1) * (y - y1)) / (y2 - y1);
+    lo = Math.min(lo, x);
+    hi = Math.max(hi, x);
+  }
+  return [lo, hi];
+}
+// How far the panel with this outline bows out at (x, y), puff being the most it bows, in the middle.
+export function bulge(poly, puff) {
+  const [y0, y1] = yRange(poly);
+  return (x, y) => {
+    if (!(puff > 0) || !(y > y0 && y < y1)) return 0;
+    const [lo, hi] = spanAt(poly, y);
+    return hi > lo ? puff * swell((x - lo) / (hi - lo)) * swell((y - y0) / (y1 - y0)) : 0;
+  };
+}
+// The grid's rows: n evenly spaced, plus one at the height of every point of the outline, so the edge of the
+// grid runs through every point of the outline and follows rounded corners exactly.
+export function rowsFor(poly, n) {
+  const [y0, y1] = yRange(poly), all = [];
+  for (let j = 0; j <= n; j++) all.push(y0 + ((y1 - y0) * j) / n);
+  for (const p of poly) all.push(p[1]);
+  all.sort((a, b) => a - b);
+  const rows = [all[0]];
+  for (const y of all) if (y - rows.at(-1) > 0.02) rows.push(y);
+  rows[rows.length - 1] = y1;
+  return rows;
+}
+// Extra points along each straight run of a path (2D or 3D), so no two points are more than step apart.
+export function densify(path, step, closed = false) {
+  const n = path.length, out = [];
+  if (n < 2) return path.map((p) => [...p]);
+  for (let i = 0; i < (closed ? n : n - 1); i++) {
+    const a = path[i], b = path[(i + 1) % n], k = Math.max(1, Math.ceil(Math.hypot(...a.map((v, d) => b[d] - v)) / step - 1e-9));
+    for (let j = 0; j < k; j++) out.push(a.map((v, d) => v + ((b[d] - v) * j) / k));
+  }
+  if (!closed) out.push([...path[n - 1]]);
+  return out;
+}
+function mesh(pos, uv, idx) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+// A panel: the closed outline poly (in x, y) filled with a grid at depth z, facing +z (dir 1) or -z (dir -1),
+// bowed out by up to puff, and pushed out further by lift(x, y) if given (quilting, or a flap lying on a front).
+// Its uv is its x and y in cm.
+export function panelGeometry(poly, { z = 0, dir = 1, puff = 0, nx = 36, ny = 28, lift = null } = {}) {
+  const b = bulge(poly, puff), rows = rowsFor(poly, ny), pos = [], uv = [], idx = [], w = nx + 1;
+  for (const y of rows) {
+    const [lo, hi] = spanAt(poly, y);
+    for (let i = 0; i <= nx; i++) {
+      const x = lo + ((hi - lo) * i) / nx;
+      pos.push(x, y, z + dir * (b(x, y) + (lift ? lift(x, y) : 0)));
+      uv.push(x, y);
+    }
+  }
+  for (let j = 0; j < rows.length - 1; j++) for (let i = 0; i < nx; i++) {
+    const a = j * w + i, c = a + w + 1;
+    if (dir > 0) idx.push(a, a + 1, c, a, c, a + w);
+    else idx.push(a, c, a + 1, a, a + w, c);
+  }
+  return mesh(pos, uv, idx);
+}
+// Along an open path that runs anticlockwise round the bag (the U from top left, down, across the base and up),
+// each point's distance along it and the direction straight out of the bag.
+export function pathFrame(path) {
+  const n = path.length, acc = [0], out = [];
+  for (let i = 1; i < n; i++) acc.push(acc[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]));
+  for (let i = 0; i < n; i++) {
+    const a = path[Math.max(0, i - 1)], b = path[Math.min(n - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;
+    out.push([dy / l, -dx / l]);
+  }
+  return { acc, out, len: acc[n - 1] };
+}
+// How far the gusset bows out at point i of its path and t (0 to 1) across its depth: not at all along the base,
+// where the bag stands, nor in the last 2 cm before the top, where the rim holds it.
+export function gussetBow(frame, puff) {
+  return (i, t) => {
+    if (!(puff > 0)) return 0;
+    const s = frame.acc[i], ends = smooth(Math.min(s, frame.len - s) / 2), up = Math.max(0, Math.min(1, 1 + frame.out[i][1]));
+    return puff * swell(t) * ends * up;
+  };
+}
+// The gusset: a strip along the path from z = -D/2 to D/2, bowed out by up to puff, facing out of the bag.
+// Its uv runs along the path from the middle of the base (in cm) and across its depth.
+export function gussetGeometry(path, D, { puff = 0, nz = 12 } = {}) {
+  const f = pathFrame(path), bow = gussetBow(f, puff), pos = [], uv = [], idx = [], w = nz + 1;
+  path.forEach((p, i) => {
+    for (let k = 0; k <= nz; k++) {
+      const t = k / nz, d = bow(i, t), z = -D / 2 + D * t;
+      pos.push(p[0] + f.out[i][0] * d, p[1] + f.out[i][1] * d, z);
+      uv.push(f.acc[i] - f.len / 2, z);
+    }
+  });
+  // along the path then across the depth: (along × across) points out of the bag
+  for (let i = 0; i < path.length - 1; i++) for (let k = 0; k < nz; k++) {
+    const a = i * w + k, d = a + w;
+    idx.push(a, d, d + 1, a, d + 1, a + 1);
+  }
+  return mesh(pos, uv, idx);
+}
+// Scale a geometry's 0-to-1 uv to centimetres: su across u and sv across v.
+export function cmUV(g, su, sv) {
+  const uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv);
+  return g;
+}
+// A rounded bead along a path of [x, y, z] points: the painted edge of a seam, or a rim.
+export function beadGeometry(points, radius, closed = false) {
+  const pts = [];
+  for (const p of points) {
+    const v = new THREE.Vector3(p[0], p[1], p[2]);
+    if (!pts.length || v.distanceTo(pts.at(-1)) > 1e-4) pts.push(v);
+  }
+  if (closed && pts.length > 2 && pts[0].distanceTo(pts.at(-1)) <= 1e-4) pts.pop();
+  const curve = new THREE.CurvePath();
+  for (let i = 0; i < pts.length - 1; i++) curve.add(new THREE.LineCurve3(pts[i], pts[i + 1]));
+  if (closed) curve.add(new THREE.LineCurve3(pts.at(-1), pts[0]));
+  const L = curve.getLength(), g = new THREE.TubeGeometry(curve, Math.max(8, Math.min(700, Math.round(L * 4))), radius, 8, closed);
+  return cmUV(g, L, 2 * Math.PI * radius);
+}
+
+// A bucket's wall: a cone from radius r0 at the base to r1 at the top, h tall, its seam at the back (-z).
+// Its uv is in cm, round the wall at each height and up the slant; lift(u, y) pushes it out at u cm round from the front.
+export function wallGeometry(r0, r1, h, { n = 128, rows = 1, lift = null } = {}) {
+  const pos = [], uv = [], idx = [], w = n + 1, slant = Math.hypot(h, r1 - r0);
+  for (let j = 0; j <= rows; j++) {
+    const y = (h * j) / rows, r = r0 + ((r1 - r0) * j) / rows;
+    for (let i = 0; i <= n; i++) {
+      const a = -Math.PI + (2 * Math.PI * i) / n, u = a * r, rr = r + (lift ? lift(u, y) : 0);
+      pos.push(Math.sin(a) * rr, y, Math.cos(a) * rr);
+      uv.push(u, (slant * j) / rows);
+    }
+  }
+  for (let j = 0; j < rows; j++) for (let i = 0; i < n; i++) {
+    const a = j * w + i, c = a + w;
+    idx.push(a, a + 1, c + 1, a, c + 1, c);
+  }
+  return mesh(pos, uv, idx);
+}
+
+// Quilting: lines stitched diagonally across a panel, q cm apart along its width, the leather between them
+// puffed up into diamonds by up to depth. Nothing puffs within fade cm of the outline, where the panel is seamed.
+export function quiltLift(poly, q, depth, fade) {
+  const [y0, y1] = yRange(poly);
+  return (x, y) => {
+    if (!(q > 0 && depth > 0)) return 0;
+    const [lo, hi] = spanAt(poly, y), edge = Math.min(x - lo, hi - x, y - y0, y1 - y);
+    if (!(edge > 0)) return 0;
+    const a = (x - y) / q, b = (x + y) / q;
+    return depth * swell(a - Math.floor(a)) * swell(b - Math.floor(b)) * smooth(edge / fade);
+  };
+}
+// The quilting's stitched runs inside a closed outline, each [[x, y], [x, y]]: the lines x - y and x + y = kq.
+export function quiltLines(poly, q) {
+  const out = [];
+  if (!(q > 0)) return out;
+  let lo = Infinity, hi = -Infinity;
+  for (const [x, y] of poly) for (const s of [x - y, x + y]) { lo = Math.min(lo, s); hi = Math.max(hi, s); }
+  for (const sg of [-1, 1]) for (let k = Math.ceil(lo / q); k * q <= hi; k++) {
+    const c = k * q, ys = [];
+    // where the line x + sg·y = c crosses the outline, in order up it; it is inside between each pair
+    for (let i = 0; i < poly.length; i++) {
+      const [x1, y1] = poly[i], [x2, y2] = poly[(i + 1) % poly.length], f1 = x1 + sg * y1 - c, f2 = x2 + sg * y2 - c;
+      if (f1 < 0 !== f2 < 0) ys.push(y1 + ((y2 - y1) * f1) / (f1 - f2));
+    }
+    ys.sort((a, b) => a - b);
+    for (let j = 0; j + 1 < ys.length; j += 2) if (ys[j + 1] - ys[j] > 0.05) out.push([[c - sg * ys[j], ys[j]], [c - sg * ys[j + 1], ys[j + 1]]]);
+  }
+  return out;
+}
+
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unit = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+// Along a path of [x, y, z] points, the way each point faces: t along the path, a across it and n out of its
+// face, n as near to ups[i] as it can be while square to the path.
+export function bandFrames(path, ups) {
+  const n = path.length;
+  return path.map((p, i) => {
+    const t = unit(sub(path[Math.min(n - 1, i + 1)], path[Math.max(0, i - 1)])), a = unit(cross(ups[i], t));
+    return { t, a, n: cross(t, a) };
+  });
+}
+// A flat strap along a path: width across, thick through, with rounded edges and closed ends, facing ups.
+// Its uv is in cm: along the strap, and round its edge from the top of one side.
+export function bandGeometry(path, ups, width, thick, k = 6) {
+  const f = bandFrames(path, ups), hw = width / 2, r = Math.min(thick / 2, hw), cx = hw - r, sec = [];
+  // the cross-section, as [across, out]: round the right edge from the top, then round the left edge
+  for (let j = 0; j < k; j++) { const a = Math.PI / 2 - (Math.PI * j) / (k - 1); sec.push([cx + r * Math.cos(a), r * Math.sin(a)]); }
+  for (let j = 0; j < k; j++) { const a = -Math.PI / 2 - (Math.PI * j) / (k - 1); sec.push([-cx + r * Math.cos(a), r * Math.sin(a)]); }
+  sec.push(sec[0]);
+  const per = [0];
+  for (let j = 1; j < sec.length; j++) per.push(per[j - 1] + Math.hypot(sec[j][0] - sec[j - 1][0], sec[j][1] - sec[j - 1][1]));
+  const m = sec.length, pos = [], uv = [], idx = [];
+  let s = 0;
+  path.forEach((p, i) => {
+    if (i) s += Math.hypot(...sub(p, path[i - 1]));
+    const { a, n } = f[i];
+    for (let j = 0; j < m; j++) {
+      const [u, v] = sec[j];
+      pos.push(p[0] + a[0] * u + n[0] * v, p[1] + a[1] * u + n[1] * v, p[2] + a[2] * u + n[2] * v);
+      uv.push(s, per[j]);
+    }
+  });
+  for (let i = 0; i < path.length - 1; i++) for (let j = 0; j < m - 1; j++) {
+    const a = i * m + j, b = a + m;
+    idx.push(a, b, b + 1, a, b + 1, a + 1);
+  }
+  // the two ends, each a fan round its middle
+  for (const [i, sgn] of [[0, -1], [path.length - 1, 1]]) {
+    const c = pos.length / 3;
+    pos.push(...path[i]);
+    uv.push(s * (sgn > 0 ? 1 : 0), 0);
+    for (let j = 0; j < m - 1; j++) {
+      const a = i * m + j;
+      // the section runs clockwise seen from ahead along the path, so the far end turns it the other way
+      if (sgn > 0) idx.push(c, a + 1, a);
+      else idx.push(c, a, a + 1);
+    }
+  }
+  return mesh(pos, uv, idx);
+}

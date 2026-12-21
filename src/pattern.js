@@ -377,5 +377,25 @@ export function buildPattern(st) {
   // leather to buy: each leather's area with its own allowance for waste and matching, body first
   const leathers = [...byLeather.values()].map((L) => ({ ...L, pieces: [...new Set(L.pieces)], sqft: (L.cm2 / 929.03) * LT[L.t].waste }));
   const total = leathers.reduce((a, L) => a + L.sqft, 0);
+  // exotics are sold by the skin: how many skins each takes, and whether every piece fits on one
+  for (const L of leathers) {
+    const sk = LT[L.t].skin;
+    if (!sk) continue;
+    L.skins = Math.max(1, Math.ceil((L.cm2 * LT[L.t].waste) / (sk.w * sk.l)));
+    let big = null;
+    for (const p of P) {
+      if (p.lining || p.leather.t !== L.t || p.leather.c !== L.c) continue;
+      const xs = p.cut.map((q) => q[0]), ys = p.cut.map((q) => q[1]), a = Math.max(...xs) - Math.min(...xs), b = Math.max(...ys) - Math.min(...ys);
+      if (!((a <= sk.w && b <= sk.l) || (b <= sk.w && a <= sk.l)) && (!big || a * b > big.a * big.b)) big = { p, a, b };
+    }
+    const n = LT[L.t].n.toLowerCase(), skin = `${/^[aeiou]/.test(n) ? 'an' : 'a'} ${n} skin, about ${fmt(sk.w, 0)} × ${fmt(sk.l, 0)}`;
+    fits.push({
+      name: `${mixed ? leatherLabel(L) : LT[L.t].n} skin size`,
+      ok: !big,
+      detail: big
+        ? `The ${big.p.name.toLowerCase()} is ${fmt(big.a)} × ${fmt(big.b)} and will not fit on ${skin}. Join it from two pieces with a seam, make the bag smaller, or make that part in another leather.`
+        : `Every ${n} piece fits on ${skin}.`,
+    });
+  }
   return { g, P, seams, fits, holes, cm2, liningCm2, thread, leathers, sqft: total, mixed, hw: hw.map(([n, v]) => [n, v]) };
 }

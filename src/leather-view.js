@@ -1,12 +1,13 @@
 // Leathers up close: every leather as a lit sample in the chosen colour, with its cut edge and what it is like
-// to work. The samples use the same grain, shine and bump as the 3D bag, under a light that follows the pointer,
-// so grain and shine can be compared the way they would be under a lamp at the bench.
+// to work. The samples use the same material as the 3D bag (grain, its relief, where it shines, and the clear
+// coat), under a light that follows the pointer, so leathers can be compared as under a lamp at the bench.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { LT, LCOL, leatherFacts } from './data.js';
-import { rnd, heightOf, grainCanvas } from './grain.js';
+import { rnd, grainCanvas } from './grain.js';
+import { leatherMaterial, disposeMaterial } from './leather-material.js';
 
-const W = 8, H = 6; // the sample piece, in cm; the grain repeats every 10 cm, as on the bag
+const W = 8, H = 6; // the sample piece, in cm; its grain is the same size as on the bag
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function shade(hex, amt) {
@@ -14,9 +15,11 @@ function shade(hex, amt) {
   return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`;
 }
 
-// a piece W × H cm with rounded corners, laid over a roll so the light runs across it
+// a piece W × H cm with rounded corners, laid over a roll so the light runs across it; its uv is in cm from
+// its middle, so a centred grain (an alligator's belly) has its middle row of scales down the middle
 function pieceGeometry() {
-  const g = new THREE.PlaneGeometry(W, H, 80, 60), p = g.attributes.position, r = 0.6;
+  const g = new THREE.PlaneGeometry(W, H, 80, 60), p = g.attributes.position, uv = g.attributes.uv, r = 0.6;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) - 0.5) * W, (uv.getY(i) - 0.5) * H);
   for (let i = 0; i < p.count; i++) {
     let x = p.getX(i), y = p.getY(i);
     const cx = Math.sign(x) * (W / 2 - r), cy = Math.sign(y) * (H / 2 - r);
@@ -27,6 +30,7 @@ function pieceGeometry() {
     p.setXYZ(i, x, y, -x * x / 16);
   }
   g.computeVertexNormals();
+  g.setAttribute('uv2', uv); // the grain's hollows (ambient occlusion) are read through a second uv set
   return g;
 }
 
@@ -47,7 +51,7 @@ function studio() {
     scene.add(key);
     const mesh = new THREE.Mesh(pieceGeometry());
     scene.add(mesh);
-    S = { renderer, scene, key, mesh, cam: new THREE.PerspectiveCamera(26, 1, 1, 100), mats: {}, bumps: {}, col: null, w: 0, h: 0 };
+    S = { renderer, scene, key, mesh, cam: new THREE.PerspectiveCamera(26, 1, 1, 100), mats: {}, col: null, w: 0, h: 0 };
   } catch (e) {
     S = false;
   }
@@ -57,16 +61,11 @@ function studio() {
 // the same material as the bag's leather; kept for the current colour only
 function sampleMat(k, col) {
   if (S.col !== col) {
-    for (const m of Object.values(S.mats)) { m.map.dispose(); m.dispose(); }
+    for (const m of Object.values(S.mats)) disposeMaterial(m);
     S.mats = {};
     S.col = col;
   }
-  if (S.mats[k]) return S.mats[k];
-  const t = LT[k], map = new THREE.CanvasTexture(grainCanvas(k, col, 512));
-  map.encoding = THREE.sRGBEncoding;
-  const bump = S.bumps[k] || (S.bumps[k] = new THREE.CanvasTexture(heightOf(k)));
-  for (const x of [map, bump]) { x.wrapS = x.wrapT = THREE.RepeatWrapping; x.repeat.set(W / 10, H / 10); x.anisotropy = 8; }
-  return (S.mats[k] = new THREE.MeshPhysicalMaterial({ map, bumpMap: bump, bumpScale: t.bump, roughness: t.rough, clearcoat: t.clear, clearcoatRoughness: 0.25, metalness: 0, envMapIntensity: k === 'suede' ? 0.3 : 1, side: THREE.DoubleSide }));
+  return S.mats[k] || (S.mats[k] = leatherMaterial(k, col, THREE.DoubleSide));
 }
 
 // draw leather k in colour col onto a 2D canvas, lit from a (-1 left … 1 right): the whole piece, or its middle filling the frame
@@ -91,7 +90,7 @@ function paint(canvas, k, col, a, fill) {
 
 // the flat grain, cropped to fill a canvas, where WebGL is not available
 function flat(c, k, col) {
-  const g = grainCanvas(k, col, 512), s = Math.min(512, (512 * c.width) / c.height);
+  const g = grainCanvas(k, col), N = g.width, s = Math.min(N, (N * c.width) / c.height);
   c.getContext('2d').drawImage(g, 0, 0, s, (s * c.height) / c.width, 0, 0, c.width, c.height);
 }
 // size a canvas to its place on the page, in device pixels; false while it is not shown
@@ -132,6 +131,12 @@ export function edgeSVG(k, col) {
   else if (k === 'fine') for (let x = 0; x <= N; x++) up[x] = 0.9 * Math.abs(((x / 3) % 2) - 1);
   else if (k === 'croc') for (let x = 0; x < N; ) { const w = 18 + R() * 14; for (let i = 0; i <= w; i++) { const j = Math.round(x + i); if (j <= N) up[j] = Math.min(Math.min(i, w - i) * 1.3, 3 + 0.6 * Math.sin((Math.PI * i) / w)); } x += w; }
   else if (k === 'ostrich') { for (let x = 0; x <= N; x++) up[x] = 0.3 * R(); for (let x = 8 + R() * 20; x < N; x += 28 + R() * 26) bump(x - 5, 10, 3.2); }
+  // overlapping scales, each rising gently to its tip and dropping to the next
+  else if (k === 'python') for (let x = 0; x < N; ) { const w = 13 + R() * 5; for (let i = 0; i <= w; i++) { const j = Math.round(x + i); if (j <= N) up[j] = Math.max(up[j], 2.1 * (i / w) ** 1.6); } x += w; }
+  else if (k === 'lizard') for (let x = 0; x < N; x += 6.5) bump(x, 6, 1.3, 0.6);
+  else if (k === 'stingray') for (let x = 0; x < N; x += 4 + R() * 1.4) bump(x, 3.4 + R() * 1.2, 1.5 + R() * 0.7, 0.5);
+  // flat-topped belly scales between deep grooves
+  else if (k === 'gator') for (let x = 0; x < N; ) { const w = 30 + R() * 16; for (let i = 0; i <= w; i++) { const j = Math.round(x + i); if (j <= N) up[j] = Math.min(Math.min(i, w - i) * 1.6, 3.4 + 0.4 * Math.sin((Math.PI * i) / w)); } x += w + 1.5; }
   let d = `M0 ${base}`;
   for (let x = 0; x <= N; x++) d += `L${x} ${(top - up[x]).toFixed(2)}`;
   d += `L${N} ${base}Z`;
@@ -152,7 +157,7 @@ export function initLeathers({ get, chooseLeather, chooseColour, pause }) {
   V = { dlg, grid, cols, get, col: null, a: -0.6, raf: 0, anim: 0 };
   grid.innerHTML = Object.entries(LT).map(([k, t]) => {
     const f = leatherFacts(k);
-    return `<button class="lcard" data-v="${k}" aria-pressed="false"><canvas class="lsample" aria-hidden="true"></canvas><span class="ledgew"></span><span class="lname">${esc(t.n)}</span><span class="llook">${esc(t.look)}</span><span class="lfacts">${[f.finish, f.shape, f.edges, f.thick, f.extra].map((x) => `<span>${esc(x)}</span>`).join('')}</span><span class="lfeel">${esc(t.feel)}</span></button>`;
+    return `<button class="lcard" data-v="${k}" aria-pressed="false"><canvas class="lsample" aria-hidden="true"></canvas><span class="ledgew"></span><span class="lname">${esc(t.n)}</span><span class="llook">${esc(t.look)}</span><span class="lfacts">${[f.finish, f.shape, f.edges, f.thick, f.extra, f.skin].filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</span><span class="lfeel">${esc(t.feel)}</span></button>`;
   }).join('');
   cols.innerHTML = LCOL.map(([n, c]) => `<button style="background:${c}" aria-label="${n}" title="${n}" data-c="${c}"></button>`).join('');
   grid.onclick = (e) => { const b = e.target.closest('.lcard'); if (b) chooseLeather(b.dataset.v); };

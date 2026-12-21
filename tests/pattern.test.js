@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { geo, buildPattern, flapOutline } from '../src/pattern.js';
-import { DEFAULTS, STYLES } from '../src/data.js';
+import { DEFAULTS, STYLES, LT } from '../src/data.js';
 
 const design = (style, over = {}) => ({ ...DEFAULTS, style, ...STYLES[style], ...over });
 const piece = (r, name) => r.P.find((p) => p.name === name);
@@ -264,4 +264,30 @@ test('the seam list reports the hole count each joined seam carries', () => {
   const r = buildPattern(design('crossbody'));
   const joined = r.seams.filter((s) => s.joined);
   assert.deepEqual(joined.map((s) => [s.n, s.h]), [['Front ↔ gusset', 140], ['Back + flap ↔ gusset', 140]]);
+});
+
+test('an exotic is bought by the skin, and a piece too big for one skin is flagged', () => {
+  const pouch = buildPattern(design('pouch', { ltype: 'lizard', thick: 1.0 })), L = pouch.leathers[0];
+  assert.equal(L.skins, Math.ceil((L.cm2 * LT.lizard.waste) / (22 * 50)));
+  const fit = pouch.fits.find((f) => f.name === 'Lizard skin size');
+  assert.ok(fit.ok, fit.detail);
+  assert.equal(fit.detail, 'Every lizard piece fits on a lizard skin, about 22 cm × 50 cm.');
+  // the crossbody's back and flap are cut in one, 24 cm across: wider than a lizard skin
+  const bad = buildPattern(design('crossbody', { ltype: 'lizard', thick: 1.0 })).fits.find((f) => f.name === 'Lizard skin size');
+  assert.equal(bad.ok, false);
+  assert.match(bad.detail, /^The back \+ flap is 24\.0 cm × [\d.]+ cm and will not fit on a lizard skin, about 22 cm × 50 cm\./);
+  assert.match(buildPattern(design('tote', { ltype: 'gator', thick: 1.2 })).fits.find((f) => /skin size/.test(f.name)).detail, /on an alligator skin/);
+  // calfskin is bought by area: no skins and no skin check
+  const calf = buildPattern(design('crossbody'));
+  assert.ok(calf.leathers.every((l) => l.skins === undefined));
+  assert.ok(!calf.fits.some((f) => /skin size/.test(f.name)));
+});
+
+test('on a calf bag with a python flap, only the python pieces count towards skins', () => {
+  const r = buildPattern(design('twohandle', { ltype: 'box', lcol: '#1f1d1d', thick: 1.2, flapT: 'python', flapC: '#d9b48a' }));
+  const py = r.leathers.find((l) => l.t === 'python');
+  assert.deepEqual([py.pieces, py.skins], [['Back + flap'], 1]);
+  assert.equal(r.leathers.find((l) => l.t === 'box').skins, undefined);
+  const fit = r.fits.filter((f) => /skin size/.test(f.name));
+  assert.deepEqual(fit.map((f) => [f.name, f.ok]), [['Python, natural skin size', true]]);
 });

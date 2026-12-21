@@ -78,9 +78,14 @@ em { font-style: normal; font-weight: 600; }
 .mixed-art { margin: 0; }
 .mixed-art img { width: 100%; border-radius: 6px; }
 
-/* leathers */
+/* leathers: eight calfskins and suede, then the exotics under their own heading */
 .leathers li { grid-column: span 3; }
 .leathers img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 4px; }
+.leathers .skin { margin-top: 6px; font-size: 14px; color: var(--soft); }
+.leathers-sub { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 48px; align-items: baseline; max-width: var(--wide); margin: clamp(48px, 6vw, 72px) auto 0; padding: 0 var(--gutter); }
+.leathers-sub h3 { margin: 0; font: 600 clamp(24px, 2.6vw, 32px)/1.15 'Playfair Display', Georgia, serif; }
+.leathers-sub p { max-width: 52ch; color: var(--soft); }
+.leathers-sub + .leathers { margin-top: 28px; }
 
 /* pattern */
 .pattern-band { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); background: var(--paper-deep); }
@@ -113,7 +118,7 @@ em { font-style: normal; font-weight: 600; }
   .ways { grid-template-columns: repeat(2, 1fr); }
 }
 @media (max-width: 860px) {
-  .hero, .mixed, .pattern-band, .intro { grid-template-columns: 1fr; }
+  .hero, .mixed, .pattern-band, .intro, .leathers-sub { grid-template-columns: 1fr; }
   .hero-art { max-width: 560px; }
   .mixed-art { display: none; }
 }

@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
+import { LT, MIXES } from '../src/data.js';
 
 const pub = (f) => new URL('../public/' + f, import.meta.url);
 const manifest = JSON.parse(readFileSync(pub('manifest.webmanifest'), 'utf8'));
@@ -81,8 +82,9 @@ test('every element the scripts look up by id is on the page', () => {
   }
 });
 
-test('the leather picker opens all eight leathers up close, in a dialog with a name and a close button', () => {
-  assert.match(html, /<button id="leathersOpen" class="lopen">[^<]+<\/button>/);
+test('the leather picker opens all twelve leathers up close, in a dialog with a name and a close button', () => {
+  assert.equal(Object.keys(LT).length, 12);
+  assert.match(html, /<button id="leathersOpen" class="lopen">See all twelve leathers up close<\/button>/);
   const label = html.match(/<dialog id="leathers" aria-labelledby="(\w+)">/);
   assert.ok(label, 'dialog');
   assert.match(html, new RegExp(`<h2 id="${label[1]}">[^<]+</h2>`));
@@ -92,9 +94,10 @@ test('the leather picker opens all eight leathers up close, in a dialog with a n
 test('the front page opens the planner, each style and each mix, and every picture it shows exists', () => {
   assert.ok((home.match(/href="planner\.html"/g) || []).length >= 3, 'Open the planner links');
   for (const s of ['tophandle', 'twohandle', 'crossbody', 'tote', 'box', 'bucket', 'pouch']) assert.match(home, new RegExp(`href="planner\\.html#style=${s}"`), s);
-  for (let i = 0; i < 5; i++) assert.match(home, new RegExp(`href="planner\\.html#mix=${i}"`), 'mix ' + i);
+  for (let i = 0; i < MIXES.length; i++) assert.match(home, new RegExp(`href="planner\\.html#mix=${i}"`), 'mix ' + i);
   const pics = [...home.matchAll(/<img[^>]* src="\.\/([^"]+)"/g)].map((m) => m[1]);
-  assert.ok(pics.length >= 20, 'pictures: ' + pics.length);
+  assert.ok(pics.length >= 28, 'pictures: ' + pics.length);
+  for (const k of Object.keys(LT)) assert.ok(pics.includes(`src/home/leather-${k}.jpg`), 'a picture of ' + k);
   for (const f of new Set(pics)) assert.ok(existsSync(new URL('../' + f, import.meta.url)), f + ' exists');
   for (const tag of home.match(/<img[^>]*>/g)) assert.match(tag, /alt="[^"]*"/, 'every picture has alt text: ' + tag.slice(0, 60));
   assert.match(home, /<button class="btn line install-btn" type="button" hidden>/);
