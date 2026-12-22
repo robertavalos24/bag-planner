@@ -115,34 +115,69 @@ function flat(c, k, col) {
   const g = grainCanvas(k, col, undefined, k === 'bobble' || k === 'python'), N = g.width, s = Math.min(N, (N * c.width) / c.height);
   c.getContext('2d').drawImage(g, 0, 0, s, (s * c.height) / c.width, 0, 0, c.width, c.height);
 }
-// size a canvas to its place on the page, in device pixels; false while it is not shown
-function fit(c) {
+// a canvas's place on the page, in device pixels: [width, height], or null while it is not shown
+function place(c) {
   const dpr = Math.min(devicePixelRatio || 1, 2), w = Math.round(c.clientWidth * dpr), h = Math.round(c.clientHeight * dpr);
-  if (!w || !h) return false;
-  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  return w && h ? [w, h] : null;
+}
+// size a canvas to its place; false while it is not shown
+function fit(c) {
+  const at = place(c);
+  if (!at) return false;
+  if (c.width !== at[0] || c.height !== at[1]) [c.width, c.height] = at;
   return true;
+}
+
+// Do slow jobs in turns. next() gives the next job, a function, or null when none is left. Each frame does jobs
+// until `budget` ms have gone, and always at least one; the rest wait for the next frame, so the page keeps
+// answering in between. The function returned starts a pass. Starting one that is under way changes nothing: a
+// pass asks next() afresh before every job, so it sees what has changed since it began.
+export function inTurns(next, { frame = (f) => requestAnimationFrame(f), now = () => performance.now(), budget = 8 } = {}) {
+  let waiting = false;
+  const turn = () => {
+    waiting = false;
+    const t0 = now();
+    for (let job = next(); job; job = next()) {
+      job();
+      if (now() - t0 >= budget) { waiting = true; frame(turn); return; }
+    }
+  };
+  return () => { if (!waiting) { waiting = true; frame(turn); } };
 }
 
 // The material picker's swatches, each lit like the samples. They are canvases drawn straight from the
 // 3D render (no image files made from it), and are drawn again when their size or the colour changes.
-// col is the chosen colour, yarn whether it is a yarn colour.
+// A material's relief takes up to a quarter of a second to work out the first time it is drawn, so the swatches
+// are drawn in turns and not all at once: one never drawn shows its plain colour until its turn, and one being
+// recoloured keeps its picture until then. col is the chosen colour, yarn whether it is a yarn colour.
 let thumbs = null;
 export function leatherThumbs(el, col, yarn) {
   if (!thumbs) {
-    thumbs = { el };
+    thumbs = { el, pass: inTurns(nextThumb) };
     new ResizeObserver(drawThumbs).observe(el);
   }
   Object.assign(thumbs, { col, yarn });
   drawThumbs();
 }
+const thumbColour = (c) => colourFor(c.parentElement.dataset.v, thumbs.col, thumbs.yarn);
 function drawThumbs() {
+  for (const c of thumbs.el.querySelectorAll('canvas')) c.style.background = thumbColour(c);
+  thumbs.pass();
+}
+// the next swatch whose picture is not of its present size and colour, as a job that draws it
+function nextThumb() {
   for (const c of thumbs.el.querySelectorAll('canvas')) {
-    if (!fit(c)) continue;
-    const k = c.parentElement.dataset.v, col = colourFor(k, thumbs.col, thumbs.yarn), key = `${c.width}x${c.height}${col}`;
-    if (c.dataset.drawn === key) continue;
-    c.dataset.drawn = key;
-    if (!paint(c, k, col, -0.55, true)) flat(c, k, col);
+    const at = place(c), k = c.parentElement.dataset.v, col = thumbColour(c), key = at && `${at[0]}x${at[1]}${col}`;
+    if (!at || c.dataset.drawn === key) continue;
+    // the studio is set up in a turn of its own: where 3D is drawn without a graphics card, that alone takes a second
+    if (S === undefined) return () => { if (studio()) S.renderer.getContext().flush(); };
+    return () => {
+      fit(c);
+      c.dataset.drawn = key;
+      if (!paint(c, k, col, -0.55, true)) flat(c, k, col);
+    };
   }
+  return null;
 }
 
 // The top edge of a crochet fabric: a chain of Vs, each one stitch.

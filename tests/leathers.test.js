@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { LT, leatherFacts } from '../src/data.js';
-import { edgeSVG } from '../src/leather-view.js';
+import { readFileSync } from 'node:fs';
+import { edgeSVG, inTurns } from '../src/leather-view.js';
 
 const C = '#a8692e';
 // the edge's top surface, left to right, as [x, y] in the drawing's 360 x 40 box
@@ -85,4 +86,45 @@ test('an edge looks the same every time, takes the colour given, and has its own
   assert.match(edgeSVG('box', '#22304a'), /stop-color="#22304a"/);
   const ids = Object.keys(LT).map((k) => edgeSVG(k, C).match(/<linearGradient id="([^"]+)"/)[1]);
   assert.equal(new Set(ids).size, ids.length); // all twelve edges sit on one page
+});
+
+// The material picker's lit samples are slow to draw the first time (each material's relief has to be worked out),
+// so they are drawn in turns: the page must keep answering while they fill in.
+function frames() {
+  const due = [];
+  let clock = 0;
+  return { frame: (f) => due.push(f), now: () => clock, tick: (ms) => { clock += ms; }, due, run: () => { for (const f of due.splice(0)) f(); } };
+}
+test('slow jobs are done one to a frame, and none in the call that asks for them', () => {
+  const t = frames(), done = [];
+  let left = 3;
+  const start = inTurns(() => (left ? () => { left--; t.tick(100); done.push(left); } : null), { frame: t.frame, now: t.now, budget: 8 });
+  start();
+  assert.equal(done.length, 0, 'the call itself does no job');
+  start(); start();
+  assert.equal(t.due.length, 1, 'a pass that is under way is not started twice');
+  t.run(); assert.deepEqual(done, [2]);
+  t.run(); assert.deepEqual(done, [2, 1]);
+  t.run(); assert.deepEqual(done, [2, 1, 0]);
+  t.run(); t.run();
+  assert.equal(t.due.length, 0, 'with nothing left, it stops asking for frames');
+  left = 1; start(); t.run();
+  assert.equal(left, 0, 'work that turns up later is done by a new start');
+});
+test('quick jobs share a frame until its time is spent', () => {
+  const t = frames(), per = [];
+  let left = 10, inFrame = 0;
+  const start = inTurns(() => (left ? () => { left--; inFrame++; t.tick(3); } : null), { frame: t.frame, now: t.now, budget: 8 });
+  start();
+  while (t.due.length) { inFrame = 0; t.run(); per.push(inFrame); }
+  assert.deepEqual(per, [3, 3, 3, 1], 'three 3 ms jobs reach an 8 ms budget; the last frame has the one left');
+});
+test('the swatches are drawn through those turns, each showing its plain colour until its own comes', () => {
+  const js = readFileSync(new URL('../src/leather-view.js', import.meta.url), 'utf8');
+  const body = js.slice(js.indexOf('function drawThumbs()'), js.indexOf('function nextThumb()'));
+  assert.ok(body.length > 40, 'drawThumbs and nextThumb are there, in that order');
+  assert.doesNotMatch(body, /paint\(|flat\(/, 'drawThumbs draws no sample itself');
+  assert.match(body, /style\.background\s*=/);
+  assert.match(body, /thumbs\.pass\(\)/);
+  assert.match(js, /pass: inTurns\(nextThumb\)/);
 });
