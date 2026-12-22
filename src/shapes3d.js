@@ -171,6 +171,16 @@ export function beadGeometry(points, radius, closed = false) {
   return cmUV(g, L, 2 * Math.PI * radius);
 }
 
+// The cap on a bead's end at `end`, the bead having come from `before`: a ball as round as the bead by default,
+// standing a whole radius proud of where the bead stops. A smaller `rise` flattens it to a low dome, still as wide
+// as the bead, for a bead that should finish level with what it runs up to (a pouch's seam at its zip).
+export function beadCap(before, end, radius, rise = radius) {
+  const g = new THREE.SphereGeometry(radius, 16, 10), t = new THREE.Vector3(end[0] - before[0], end[1] - before[1], end[2] - before[2]).normalize();
+  g.scale(1, rise / radius, 1);
+  g.applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), t)));
+  return g.translate(end[0], end[1], end[2]);
+}
+
 // A bucket's wall: a cone from radius r0 at the base to r1 at the top, h tall, its seam at the back (-z).
 // Its uv is in cm, round the wall at each height and up the slant; lift(u, y) pushes it out at u cm round from the front.
 export function wallGeometry(r0, r1, h, { n = 128, rows = 1, lift = null } = {}) {

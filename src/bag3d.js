@@ -16,7 +16,7 @@ import { roundPoly, subPath } from './geometry.js';
 import { geo, frontBase, flapOutline, flapStitch, frontStitch, logoPlace, hasChain } from './pattern.js';
 import { leatherMaterial, bobbleMaterial, bobbleShadowMaterial, disposeMaterial, withUv2 } from './leather-material.js';
 import { BOBBLE, bobbleSites, bobbleMeshes, placeBobbles } from './bobbles.js';
-import { panelGeometry, patchGeometry, gussetGeometry, wallGeometry, beadGeometry, bandGeometry, bandFrames, bulge, gussetBow, pathFrame, densify, cmUV, quiltLift, quiltLines, spanAt, swell } from './shapes3d.js';
+import { panelGeometry, patchGeometry, gussetGeometry, wallGeometry, beadGeometry, beadCap, bandGeometry, bandFrames, bulge, gussetBow, pathFrame, densify, cmUV, quiltLift, quiltLines, spanAt, swell } from './shapes3d.js';
 
 /* ---------- materials, kept from one build to the next ---------- */
 const MATS = new Map();
@@ -255,9 +255,9 @@ export function buildBag(st, group) {
   // a part's cut edge, as [material, radius]: a painted bead on leather, a round yarn edge on crochet
   const edgeOf = (part) => (isC(part) ? [leather(part), 0.5 * tk(part)] : [edgePaint(part), 0.9 * tk(part)]);
   // a bead along points, with rounded ends
-  const bead = (pts, r, m, closed = false, parent = group) => {
+  const bead = (pts, r, m, closed = false, parent = group, rise = r) => {
     add(beadGeometry(pts, r, closed), m, true, parent);
-    if (!closed) for (const p of [pts[0], pts.at(-1)]) add(new THREE.SphereGeometry(r, 10, 8), m, true, parent).position.fromArray(p);
+    if (!closed) for (const [from, end] of [[pts[1], pts[0]], [pts.at(-2), pts.at(-1)]]) add(beadCap(from, end, r, rise), m, true, parent);
   };
   // stitch lines, kept by the group they move with
   const lineSets = new Map([[group, []]]);
@@ -349,7 +349,8 @@ export function buildBag(st, group) {
     shell(backG, backPart, group, 'back');
     if (!pouch) { dim(frontG); dim(backG); }
     const path = densify(poly, 1); // the U from the top left, round the base, to the top right: the seam line
-    if (pouch) bead(path.map(([x, y]) => [x, y, 0]), D / 2 + 0.06, leather('body')); // a pouch's rolled seam
+    // a pouch's rolled seam, its ends low domes level with the zip, not balls standing over it
+    if (pouch) bead(path.map(([x, y]) => [x, y, 0]), D / 2 + 0.06, leather('body'), false, group, 0.25 * (D / 2 + 0.06));
     else {
       const gPuff = puffOf('sides') * Math.min(H, 2 * D) * 0.6;
       const gus = gussetGeometry(path, D, { puff: gPuff });

@@ -2,7 +2,7 @@
 // its panel.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { densify, wallGeometry, bandGeometry, quiltLines, panelGeometry, gussetGeometry } from '../src/shapes3d.js';
+import { densify, wallGeometry, bandGeometry, quiltLines, panelGeometry, gussetGeometry, beadCap } from '../src/shapes3d.js';
 
 // the triangles of g whose front faces towards centre(m), m being the triangle's middle
 function inward(g, centre) {
@@ -86,4 +86,21 @@ test('quilting runs on both diagonals, q cm apart, and only inside the panel', (
     for (const v of [x1, y1, x2, y2]) assert.ok(v >= -1e-9 && v <= 10 + 1e-9, 'inside');
   }
   assert.deepEqual(quiltLines(sq, 0), []);
+});
+
+test('a bead ends in a cap that rises only as far as asked beyond its end', () => {
+  const far = (g, end, t) => { const p = g.attributes.position; let most = -Infinity, wide = 0; for (let i = 0; i < p.count; i++) { const d = [p.getX(i) - end[0], p.getY(i) - end[1], p.getZ(i) - end[2]], along = d[0] * t[0] + d[1] * t[1] + d[2] * t[2]; most = Math.max(most, along); wide = Math.max(wide, Math.hypot(d[0] - along * t[0], d[1] - along * t[1], d[2] - along * t[2])); } return { most, wide }; };
+  // a ball by default, as round as the bead: it stands a whole radius proud of where the bead stops
+  const ball = far(beadCap([0, 9, 0], [0, 10, 0], 1), [0, 10, 0], [0, 1, 0]);
+  assert.ok(Math.abs(ball.most - 1) < 1e-6 && Math.abs(ball.wide - 1) < 1e-6, JSON.stringify(ball));
+  // a low dome: as wide as the bead, so it closes the end, but only a little higher than it
+  const low = far(beadCap([0, 9, 0], [0, 10, 0], 1.06, 0.3), [0, 10, 0], [0, 1, 0]);
+  assert.ok(Math.abs(low.most - 0.3) < 1e-6, 'rises 3 mm, got ' + low.most);
+  assert.ok(Math.abs(low.wide - 1.06) < 1e-6, 'as wide as the bead, got ' + low.wide);
+  // it follows the way the bead was going, whatever that is
+  const t = [0.6, 0.8, 0], lean = far(beadCap([4 - 0.6, 5 - 0.8, 2], [4, 5, 2], 0.5, 0.1), [4, 5, 2], t);
+  assert.ok(Math.abs(lean.most - 0.1) < 1e-6 && Math.abs(lean.wide - 0.5) < 1e-6, JSON.stringify(lean));
+  // and its faces look outwards, so it is lit like the bead
+  const g = beadCap([0, 9, 0], [0, 10, 0], 1, 0.3), p = g.attributes.position, n = g.attributes.normal;
+  for (let i = 0; i < p.count; i++) assert.ok(n.getX(i) * p.getX(i) + n.getY(i) * (p.getY(i) - 10) + n.getZ(i) * p.getZ(i) > -1e-6, 'normal ' + i + ' faces in');
 });
