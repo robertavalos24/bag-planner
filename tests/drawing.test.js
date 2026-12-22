@@ -35,10 +35,17 @@ test('everything that changes the picture asks for a frame', () => {
   for (const name of ['function build3D()', 'function camTo(', 'function setOpen(', 'function buildHandles(']) assert.match(body(name), /redraw\(\)/, name);
   // the view turned by hand, and its easing to rest
   assert.match(src, /ctr\.addEventListener\('change',redraw\)/);
-  // a new size, which also wipes the picture
-  assert.match(body('const size=()=>'), /redraw\(\)/);
   // the samples closing over a bag that changed under them; the graphics card given back; the page shown again
   assert.match(src, /pause:on=>\{if\(R3\)\{R3\.paused=on;redraw\(\)\}\}/);
   assert.match(src, /addEventListener\('webglcontextrestored',redraw\)/);
   assert.match(src, /addEventListener\('visibilitychange',redraw\)/);
+});
+
+// A new size wipes the picture, and the frame's turn to draw has passed by then (the browser tells of a new size
+// after it). Left to the next frame, the picture showed empty in between: dragging the window's edge made the bag
+// blink. So it is drawn in the same turn, and whether or not the samples lie over it, since it shows round them.
+test('a picture given a new size is drawn again at once, so it never shows wiped', () => {
+  const size = body('const size=()=>');
+  assert.match(size, /renderer\.setSize\(w,h,false\);[\s\S]*if\(R3\.bag\)draw\(\)/);
+  assert.doesNotMatch(size, /paused/);
 });

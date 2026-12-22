@@ -62,7 +62,9 @@ function init3D(){
   // stands in the middle of what is left above it. Nothing else lies over the picture.
   const size=()=>{const c=renderer.domElement,w=c.clientWidth,h=c.clientHeight;if(!w||!h)return;
    const under=Math.min(h*0.4,$('vbar').offsetHeight+(w<560?16:26));R3.clear=1-under/h;
-   renderer.setSize(w,h,false);cam.aspect=w/h;cam.setViewOffset(w,h,0,Math.round(under/2),w,h);if(R3.bag)redraw()}; // a new size wipes the picture
+   renderer.setSize(w,h,false);cam.aspect=w/h;cam.setViewOffset(w,h,0,Math.round(under/2),w,h);
+   // a new size wipes the picture, and comes after the frame's turn to draw: drawn again at once, it never shows wiped
+   if(R3.bag)draw()};
   size();const watch=new ResizeObserver(size);for(const el of [renderer.domElement,$('vbar')])watch.observe(el);
   // The picture is drawn when something in it has changed (redraw() asks for a frame), not on every frame: a bag
   // standing still costs nothing. Nor is it drawn while the samples are open over it; what changed meanwhile is
