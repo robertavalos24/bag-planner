@@ -125,13 +125,16 @@ function openBtn(){
  const b=$('openBag');if(!R3||!R3.bag){b.hidden=true;return}
  b.textContent=OPENS[R3.bag.opens][R3.openTo];b.setAttribute('aria-pressed',!!R3.openTo);
 }
+// The shape dots mark the closed bag, so none show on an open one, and Reshape is not pressed then: pressing it
+// closes the bag to show them.
+function reshapeBtn(){$('vHandles').setAttribute('aria-pressed',!!R3&&R3.showH&&!R3.openTo)}
 // open or close the bag and turn the view to match: down into it, or back to the view it was opened from
 function setOpen(on){
  if(!R3||!R3.bag||!!R3.openTo===!!on)return;
  R3.openTo=on?1:0;
  if(calm()){R3.open=R3.openTo;R3.bag.pose(R3.open);R3.head.intensity=0.5*R3.open}
  camTo(on?'inside':R3.view);
- buildHandles(geo(st));openBtn();hint();
+ buildHandles(geo(st));openBtn();reshapeBtn();hint();
 }
 // what a drag does just now, in a line at the top of the view
 // What a drag does, said over the foot of the picture. It goes at the first touch of the picture, so it is never
@@ -578,7 +581,7 @@ addEventListener('keydown',e=>{
  else if(k==='y'&&e.ctrlKey&&!e.metaKey){e.preventDefault();redoStep()}
 });
 for(const b of document.querySelectorAll('#vbar [data-cam]'))b.onclick=()=>camTo(b.dataset.cam);
-$('vHandles').onclick=()=>{if(!R3)return;R3.showH=!R3.showH;$('vHandles').setAttribute('aria-pressed',R3.showH);buildHandles(geo(st));hint()};
+$('vHandles').onclick=()=>{if(!R3)return;if(R3.openTo){R3.showH=true;tabOpened=false;setOpen(false);syncForm()}else{R3.showH=!R3.showH;buildHandles(geo(st))}reshapeBtn();hint()};
 $('openBag').onclick=()=>{if(!R3)return;tabOpened=false;setOpen(!R3.openTo);syncForm()};
 if(R3){
  const view=$('view'),ray=new THREE.Raycaster(),ndc=new THREE.Vector2(),tip=$('tip');

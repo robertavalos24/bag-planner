@@ -79,3 +79,17 @@ test('on a phone the toolbar’s buttons share one row', () => {
   assert.match(phone, /#vbar button\{[^}]*flex:1 1 auto/, 'and its buttons share the width');
   assert.match(phone, /#vbar \.grp\{[^}]*flex:4 1 auto/, 'the four views between them taking four shares');
 });
+
+test('Reshape is not pressed while the bag is open, and pressing it then closes the bag to show the dots', () => {
+  // the dots mark the closed bag: one place sets the button's look, from the dots' switch and whether the bag is open
+  assert.match(js, /function reshapeBtn\(\)\{[^\n]*aria-pressed[^\n]*R3\.showH&&!R3\.openTo/);
+  // opening and closing the bag bring the button up to date
+  const setOpen = js.slice(js.indexOf('function setOpen(on){'), js.indexOf('function hint(){'));
+  assert.match(setOpen, /reshapeBtn\(\)/);
+  // pressing it on an open bag closes the bag and shows the dots, and never leaves the button's look to chance
+  const click = js.split('\n').find((l) => l.startsWith("$('vHandles').onclick="));
+  assert.ok(click, 'the button has a click handler');
+  assert.match(click, /R3\.openTo\)\{R3\.showH=true;[^}]*setOpen\(false\)/);
+  assert.match(click, /reshapeBtn\(\)/);
+  assert.doesNotMatch(click, /setAttribute\('aria-pressed',R3\.showH\)/);
+});
