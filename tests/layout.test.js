@@ -1,4 +1,4 @@
-// The planner's screen: nothing is written over the picture of the bag. Its name, materials and size head the
+// The planner's screen: nothing stays written over the picture of the bag. Its name, materials and size head the
 // panel beside the picture (under it on a narrow screen), and on a phone undo and redo stand beside the name, so
 // the toolbar over the picture's foot keeps to one row. How it looks is checked in a browser; these tests hold the
 // parts of it that the page, its styles and its script must agree on.
@@ -35,9 +35,9 @@ test('the bag’s name, materials and size head the panel, outside the picture',
     assert.ok(!view.includes(`id="${id}"`), id + ' is not over the picture');
   }
   assert.match(plate, /<h2 id="pName">/, 'the name is a heading under the page’s own');
-  // over the picture: only the toolbar, the hint that goes at the first touch, a dragged dot’s value, and the
-  // message shown when the 3D view cannot start
-  assert.deepEqual([...view.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]).filter((id) => !['undo', 'redo', 'openBag', 'vHandles'].includes(id)), ['hint', 'vbar', 'tip', 'err']);
+  // over the picture: only the toolbar, the hint that goes at the first touch, a dragged dot’s value, the message
+  // shown when the 3D view cannot start, and a message that shows for a few seconds (an idea chosen, a file saved)
+  assert.deepEqual([...view.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]).filter((id) => !['undo', 'redo', 'openBag', 'vHandles'].includes(id)), ['hint', 'vbar', 'tip', 'err', 'toast']);
   assert.doesNotMatch(css, /#plate\{[^}]*position:absolute/, 'the name card takes its own room');
 });
 
@@ -92,4 +92,18 @@ test('Reshape is not pressed while the bag is open, and pressing it then closes 
   assert.match(click, /R3\.openTo\)\{R3\.showH=true;[^}]*setOpen\(false\)/);
   assert.match(click, /reshapeBtn\(\)/);
   assert.doesNotMatch(click, /setAttribute\('aria-pressed',R3\.showH\)/);
+});
+
+// A message (an idea chosen, a file saved) used to sit at the foot of the window, where on a wide screen it covered
+// the picture's toolbar, and it had only half the window's width for its words.
+test('a message shows at the head of the picture, clear of the toolbar at its foot, with room for its words', () => {
+  assert.ok(part('view', 'ctl').includes('<div id="toast" role="status"></div>'), 'it is inside the picture, so it is centred on it');
+  const rule = css.match(/\n#toast\{([^}]*)\}/)[1];
+  assert.match(rule, /position:absolute/);
+  assert.match(rule, /top:\d+px/);
+  assert.doesNotMatch(rule, /bottom:/);
+  assert.match(rule, /width:max-content;max-width:min\(\d+px,calc\(100% - \d+px\)\)/);
+  // in one column the page scrolls and the picture with it, so there the message stays in the window, under the header
+  const from = css.indexOf('@media(max-width:900px){'), narrow = css.slice(from, css.indexOf('\n@media', from));
+  assert.match(narrow, /#toast\{position:fixed;top:calc\(var\(--hdr,\d+px\) \+ \d+px\)\}/);
 });
