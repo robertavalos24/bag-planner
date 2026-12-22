@@ -3,6 +3,7 @@
 // the material's colour in any dye, a normal map (how the surface tilts, so the light picks out the grain) and a
 // roughness map (where it shines). One canvas covers one repeat of the grain: tileOf(type) cm.
 import { MAT } from './data.js';
+import { bellyHeights } from './scales.js';
 
 export function rnd(seed){let s=seed>>>0;return()=>(s=(s*1664525+1013904223)>>>0)/4294967296}
 // pixels across one repeat; alligator's belly layout is big, so it gets more
@@ -81,25 +82,8 @@ function heightCanvas(type,drawn){
  else if(type==='box'){x.fillStyle='#808080';x.fillRect(0,0,N,N);noise(1500,.03)}
  else if(type==='vegtan'){x.fillStyle='#808080';x.fillRect(0,0,N,N);for(let i=0;i<60;i++){const g=x.createRadialGradient(R()*N,R()*N,0,R()*N,R()*N,40+R()*90);g.addColorStop(0,'rgba(0,0,0,.035)');g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(0,0,N,N)}noise(4000,.06)}
  else if(type==='suede'){x.fillStyle='#808080';x.fillRect(0,0,N,N);noise(30000,.07)}
- else if(type==='croc'){
-  // a crocodile's belly pressed into calfskin: columns of rectangular scales, each column its own width, its rows
-  // a little out of line with the next column's, and here and there a scale split in two
-  x.fillStyle='#202020';x.fillRect(0,0,N,N);
-  const sum=a=>a.reduce((s,v)=>s+v,0),cws=Array.from({length:6},()=>0.8+R()*0.45),cs=sum(cws),rows=7,gw=6;
-  let x0=0;
-  for(const c of cws){
-   const w=c*N/cs,rhs=Array.from({length:rows},()=>0.8+R()*0.4),rs=sum(rhs);let y=R()*N/rows*0.6;
-   for(const r of rhs){
-    const h=r*N/rs,split=R()<0.18?2:1,sw=w/split,ww=sw-gw,hh=h-gw;
-    for(let k=0;k<split;k++)wrap(N,x0+(k+0.5)*sw,y+h/2,Math.max(ww,hh),(X,Y)=>{
-     const g=x.createRadialGradient(X,Y-hh*0.1,0,X,Y,Math.max(ww,hh)*0.7);g.addColorStop(0,'#efefef');g.addColorStop(.6,'#d4d4d4');g.addColorStop(1,'#8a8a8a');
-     x.fillStyle=g;rrect(x,X-ww/2,Y-hh/2,ww,hh,Math.min(ww,hh)*0.22);x.fill()});
-    y+=h;
-   }
-   x0+=w;
-  }
-  noise(3000,.05);
- }
+ // a crocodile's belly pressed into calfskin, or an alligator's own: scales.js lays the scales out and shapes them
+ else if(type==='croc'||type==='gator'){paint(bellyHeights(type,N,R).H,16,242);noise(type==='gator'?9000:2400,.03)}
  else if(type==='ostrich'){x.fillStyle='#7a7a7a';x.fillRect(0,0,N,N);noise(9000,.07);for(let i=0;i<150;i++){const px=R()*N,py=R()*N;for(const ox of[-N,0,N])for(const oy of[-N,0,N]){const g=x.createRadialGradient(px+ox-2,py+oy-2,0,px+ox,py+oy,11);g.addColorStop(0,'#fff');g.addColorStop(.6,'#bbb');g.addColorStop(.8,'#333');g.addColorStop(1,'rgba(122,122,122,0)');x.fillStyle=g;x.beginPath();x.arc(px+ox,py+oy,12,0,7);x.fill()}}}
  else if(type==='python'){
   // diamond scales about 7 mm across, pointing down the bag: each row tucks under the row above it,
@@ -139,30 +123,6 @@ function heightCanvas(type,drawn){
    if(!ok)continue;const b=[px,py,r];beads.push(b);grid[gx+gy*G].push(b);
   }
   for(const [px,py,r] of beads)wrap(N,px,py,r,(X,Y)=>{const g=x.createRadialGradient(X-r*0.28,Y-r*0.3,0,X,Y,r);g.addColorStop(0,'#ffffff');g.addColorStop(.55,'#cdcdcd');g.addColorStop(1,'#5e5e5e');x.fillStyle=g;x.beginPath();x.arc(X,Y,r,0,7);x.fill()});
- }
- else if(type==='gator'){
-  // An alligator belly, 36 cm square, laid out from the middle: a column of wide rectangular scales down the
-  // centre, narrowing column by column towards the flanks, where each row holds two small scales.
-  x.fillStyle='#1a1a1a';x.fillRect(0,0,N,N);
-  const pc=N/36,half=[1.5];let w=2.6;
-  while(half.reduce((a,b)=>a+b,0)<18){half.push(w);w=Math.max(0.8,w*0.86)}
-  const sum=half.reduce((a,b)=>a+b,0),ws=half.map(v=>v*18/sum),edge=[0];for(const v of ws)edge.push(edge.at(-1)+v);
-  const cols=[[-edge[1],edge[1]]];for(let i=1;i<ws.length;i++)cols.push([edge[i],edge[i+1]],[-edge[i+1],-edge[i]]);
-  let hs=Array.from({length:18},()=>1.7+R()*0.6);const hsum=hs.reduce((a,b)=>a+b,0);hs=hs.map(v=>v*36/hsum);
-  let y0=0;
-  for(const rh of hs){
-   for(const [c0,c1] of cols){
-    const split=c1-c0<1.3?2:1;
-    for(let k=0;k<split;k++){
-     const gw=0.055*pc,X0=(18+c0)*pc+gw,X1=(18+c1)*pc-gw,Y0=(y0+k*rh/split)*pc+gw,Y1=(y0+(k+1)*rh/split)*pc-gw,sw=X1-X0,sh=Y1-Y0,cx=(X0+X1)/2,cy=(Y0+Y1)/2;
-     const g=x.createRadialGradient(cx,cy-sh*0.12,0,cx,cy,Math.max(sw,sh)*0.72);
-     g.addColorStop(0,'#f3f3f3');g.addColorStop(.55,'#d2d2d2');g.addColorStop(1,'#6c6c6c');
-     x.fillStyle=g;rrect(x,X0,Y0,sw,sh,Math.min(sw,sh)*0.2);x.fill();
-    }
-   }
-   y0+=rh;
-  }
-  noise(26000,.035);
  }
  return c;
 }
