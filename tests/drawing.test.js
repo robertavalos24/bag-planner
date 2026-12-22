@@ -49,3 +49,16 @@ test('a picture given a new size is drawn again at once, so it never shows wiped
   assert.match(size, /renderer\.setSize\(w,h,false\);[\s\S]*if\(R3\.bag\)draw\(\)/);
   assert.doesNotMatch(size, /paused/);
 });
+
+// The toolbar is watched because its height says how much of the picture is clear of it. Its width changes far more
+// often (the Open button reads Close once the bag is open), and that changes nothing in the picture. Sized again all
+// the same, the bag was wiped and drawn a second time in the first frame of every opening and shutting: twice the
+// wait for that frame where 3D is drawn without a graphics card.
+test('a toolbar that only changed its width neither sizes nor draws the picture again', () => {
+  assert.match(src, /let sized='';/, 'what the picture was last sized for is kept');
+  const size = body('const size=()=>');
+  // the same width, height and clear band again ends there, before anything is set, wiped or drawn
+  assert.match(size, /const now=w\+' '\+h\+' '\+under;if\(now===sized\)return;sized=now;[\s\S]*renderer\.setSize\(w,h,false\)/);
+  // a picture that was hidden is sized afresh when it shows again
+  assert.match(size, /if\(!w\|\|!h\)\{sized='';return\}/);
+});

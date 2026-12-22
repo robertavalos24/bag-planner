@@ -61,8 +61,12 @@ function init3D(){
   const draw=()=>{R3.stale=false;renderer.render(scene,cam)};
   // The toolbar lies over the foot of the picture: the picture is lifted by half the room it takes, so the bag
   // stands in the middle of what is left above it. Nothing else lies over the picture.
-  const size=()=>{const c=renderer.domElement,w=c.clientWidth,h=c.clientHeight;if(!w||!h)return;
-   const under=Math.min(h*0.4,$('vbar').offsetHeight+(w<560?16:26));R3.clear=1-under/h;
+  let sized=''; // the width, height and clear band the picture was last sized for
+  const size=()=>{const c=renderer.domElement,w=c.clientWidth,h=c.clientHeight;if(!w||!h){sized='';return}
+   const under=Math.min(h*0.4,$('vbar').offsetHeight+(w<560?16:26));
+   // the toolbar is watched for its height: when only its width has changed (Open now reads Close), all is as it was
+   const now=w+' '+h+' '+under;if(now===sized)return;sized=now;
+   R3.clear=1-under/h;
    renderer.setSize(w,h,false);cam.aspect=w/h;cam.setViewOffset(w,h,0,Math.round(under/2),w,h);
    // a new size wipes the picture, and comes after the frame's turn to draw: drawn again at once, it never shows wiped
    if(R3.bag)draw()};
