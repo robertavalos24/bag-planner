@@ -11,7 +11,7 @@ export function setupInstall(buttons, say) {
   let prompt = null;
   if (howTo && !installed()) show(true);
   addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); prompt = e; show(true); });
-  addEventListener('appinstalled', () => { prompt = null; show(false); say('Installed. Bag Planner now opens from your apps, even without a connection.', 5000); });
+  addEventListener('appinstalled', () => { prompt = null; show(false); say('Installed. Stitch Draft now opens from your apps, even without a connection.', 5000); });
   const click = () => {
     if (prompt) { const p = prompt; prompt = null; show(false); try { p.prompt().catch(() => {}); } catch (e) { /* the browser refused */ } return; }
     say(howTo || 'Use your browser’s menu to install this page as an app.', 7000);

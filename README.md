@@ -1,8 +1,8 @@
-# Hook & Chain Bag Planner
+# Stitch Draft
 
-A standalone app for planning a bag in leather, crochet or both. Shape it in 3D, open it to see inside, and take away a full-size pattern: every leather piece with its stitch holes, every crochet piece with its stitch and row counts.
+Hook & Chain's standalone app for planning a bag in leather, crochet or both. Shape it in 3D, open it to see inside, and take away a full-size pattern: every leather piece with its stitch holes, every crochet piece with its stitch and row counts.
 
-**Open it:** https://robertavalos24.github.io/bag-planner/ (the front page; the planner itself is at `planner.html`)
+**Open it:** https://stitchdraftapp.vercel.app (the front page; the planner itself is at `planner.html`)
 
 ## Install it as an app
 
