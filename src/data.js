@@ -2,13 +2,13 @@
 // Lengths are in centimetres unless a name says mm.
 
 export const STYLES = {
-  tote: { W: 36, H: 32, D: 12, T: 0, R: 3, F: 0, L: 60, S: 2.5 },
-  box: { W: 30, H: 20, D: 16, T: 0, R: 0, F: 0, L: 45, S: 2.5 },
-  bucket: { W: 22, H: 28, D: 0, T: -15, R: 0, F: 0, L: 110, S: 2 },
-  crossbody: { W: 24, H: 17, D: 7, T: 0, R: 3, F: 13, FR: 4, L: 120, S: 2.5 },
-  tophandle: { W: 28, H: 22, D: 10, T: 18, R: 1.5, F: 9.5, FR: 4, L: 32, S: 1.5 },
-  twohandle: { W: 30, H: 22, D: 16, T: 14, R: 1.5, F: 9, FR: 4, L: 38, S: 1.5 },
-  pouch: { W: 25, H: 16, D: 0, T: 0, R: 3, F: 0, L: 0, S: 0 },
+  tote: { W: 36, H: 32, D: 12, T: 0, R: 3, TR: 0, F: 0, L: 60, S: 2.5 },
+  box: { W: 30, H: 20, D: 16, T: 0, R: 0, TR: 0, F: 0, L: 45, S: 2.5 },
+  bucket: { W: 22, H: 28, D: 0, T: -15, R: 0, TR: 0, F: 0, L: 110, S: 2 },
+  crossbody: { W: 24, H: 17, D: 7, T: 0, R: 3, TR: 0, F: 13, FR: 4, L: 120, S: 2.5 },
+  tophandle: { W: 28, H: 22, D: 10, T: 18, R: 1.5, TR: 0, F: 9.5, FR: 4, L: 32, S: 1.5 },
+  twohandle: { W: 30, H: 22, D: 16, T: 14, R: 1.5, TR: 0, F: 9, FR: 4, L: 38, S: 1.5 },
+  pouch: { W: 25, H: 16, D: 0, T: 0, R: 3, TR: 0, F: 0, L: 0, S: 0 },
 };
 export const STYLE_NAMES = { tote: 'Tote', box: 'Box bag', bucket: 'Bucket', crossbody: 'Crossbody', tophandle: 'Top-handle flap', twohandle: 'Two-handle flap', pouch: 'Pouch' };
 export const hasFlap = (style) => style === 'crossbody' || style === 'tophandle' || style === 'twohandle';
@@ -22,6 +22,7 @@ export const SL = [
   { k: 'D', l: 'Depth (gusset)', min: 3, max: 25, st: 0.5, show: (s) => s !== 'bucket' && s !== 'pouch' },
   { k: 'T', l: 'Top taper', min: -30, max: 40, st: 1, pct: 1, tip: 'Positive narrows the top, negative flares it' },
   { k: 'R', l: 'Bottom corner radius', min: 0, max: 12, st: 0.5, show: (s) => s !== 'bucket', tip: 'On the box bag, rounded corners swap the separate sides and base for one gusset strip' },
+  { k: 'TR', l: 'Top corner radius', min: 0, max: 20, st: 0.5, show: (s) => s !== 'bucket', tip: 'Rounds the top of the bag. Slide it all the way for a full curve; a flap bag can round as far as its flap is long' },
   { k: 'F', l: 'Flap length', min: 5, max: 30, st: 0.5, show: hasFlap },
   { k: 'FR', l: 'Flap corner radius', min: 0, max: 12, st: 0.5, show: hasFlap, tip: '0 for a square flap; large values give a curved, envelope-style edge' },
   { k: 'L', l: 'Strap length', min: 20, max: 150, st: 1, show: (s) => s !== 'pouch' && s !== 'tophandle' && s !== 'twohandle' },

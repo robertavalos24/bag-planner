@@ -3,7 +3,7 @@
 // offer, and anything unusable falls back to a default.
 import { DEFAULTS, STYLES, sliderFor, RANGES, CHOICES } from './data.js';
 
-const SHAPE = ['W', 'H', 'D', 'T', 'R', 'F', 'FR', 'L', 'S'];
+const SHAPE = ['W', 'H', 'D', 'T', 'R', 'TR', 'F', 'FR', 'L', 'S'];
 const HEX = /^#[0-9a-f]{6}$/i;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);

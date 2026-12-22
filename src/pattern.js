@@ -12,7 +12,7 @@
 // outline (so many stitches by so many rows, from the stitch's gauge) and take yarn, not hide:
 // they have no holes, no seam allowance and no stiffener. Where crochet meets leather, the
 // leather keeps its holes and the crochet edge is sewn on through them.
-import { MAT, LCOL, YCOL, EDGE, LINING, LNAME, CONE_M, hasFlap, chainStyles, leatherOf, isMixed, isCrochet } from './data.js';
+import { MAT, LCOL, YCOL, EDGE, LINING, LNAME, CONE_M, hasFlap, chainStyles, leatherOf, thickOf, isMixed, isCrochet } from './data.js';
 import { plen, area, roundPoly, offsetPoly, insetRounded, punch, subPath } from './geometry.js';
 import { fitChecks, dRingFor } from './seams.js';
 
@@ -32,19 +32,69 @@ export function formats(units) {
 export function geo(st) {
   const s = st.style, W = st.W, H = st.H, D = s === 'pouch' ? 1.2 : s === 'bucket' ? st.W : st.D, Wt = Math.max(4, W * (1 - st.T / 100));
   const R = s === 'bucket' ? 0 : Math.max(0, Math.min(st.R, W / 2 - 0.5, H / 2));
-  const prof = roundPoly(frontBase({ W, Wt, H }), [0, R, R, 0]); // the U from top left to top right
+  const flap = hasFlap(s), sideLen = Math.hypot(H, (W - Wt) / 2), wide = (y) => W + ((Wt - W) * y) / H; // the bag's width at height y
+  // The rounded top. On a flap bag the top strip is sewn between the arched back and the arched flap, so the front
+  // stops a little lower, clear of that seam. The curve may take the top's whole width, but leaves some straight side
+  // above the bottom corner (and straight flap below it): 1 cm, and room for the stitch line to turn at each end.
+  const m = st.sa > 0 ? 0 : st.edge / 10, drop = flap ? m + thickOf(st, 'flap') / 10 : 0;
+  const half = topAngle(W, Wt, H) / 2, reach = Math.min(Wt / 2, sideLen - drop * (sideLen / H) - R * Math.tan(half) - 1 - 2 * m, flap ? st.F * (sideLen / H) - 1 - m : Infinity);
+  const topMax = s === 'bucket' ? 0 : Math.max(0, reach * Math.tan(half)), top = Math.min(st.TR || 0, topMax), topR = top >= 1 ? top : 0;
+  const back = panel(W, Wt, H, R, topR), front = topR && flap ? panel(W, wide(H - drop), H - drop, R, topR) : back;
+  // a rounded flap carries on down the line of the bag's sides; a square one hangs straight from the fold
+  const flapW = topR && flap ? wide(H - st.F) : Wt;
+  const flapR = !flap ? 0 : topR
+    ? Math.max(0, Math.min(st.FR, flapW / 2, (st.F * (sideLen / H) - topR / Math.tan(half) - 0.5) * Math.tan(Math.PI / 2 - half)))
+    : Math.max(0, Math.min(st.FR, st.F, Wt / 2));
   return {
-    s, W, H, D, Wt, R, prof, U: plen(prof, false), sideLen: Math.hypot(H, (W - Wt) / 2), F: st.F, L: st.L, S: st.S,
-    flapR: hasFlap(s) ? Math.max(0, Math.min(st.FR, st.F, Wt / 2)) : 0,
+    s, W, H, D, Wt, R, prof: back.poly, sideLen, F: st.F, L: st.L, S: st.S, topR, topMax, front, back, flapR, flapW,
+    flapArch: topR && flap ? panel(flapW, Wt, st.F, flapR, topR) : null,
     boxPanels: s === 'box' && R === 0,
   };
 }
-export const frontBase = (g) => [[-g.Wt / 2, g.H], [-g.W / 2, 0], [g.W / 2, 0], [g.Wt / 2, g.H]];
+// the angle inside a panel's top corners, between its top edge and its side
+const topAngle = (W, Wt, H) => Math.acos((Wt - W) / 2 / Math.hypot(H, (W - Wt) / 2));
+// A panel W wide at the base, Wt at the top and H tall, its bottom corners rounded by R and its top corners by TR.
+// base and radii draw it (from the top left, anticlockwise); spring is how high its sides run before the top curves in.
+// With a rounded top each side has an extra point on its straight part, so the two corners it joins do not have to
+// halve it between them.
+function panel(W, Wt, H, R, TR) {
+  const w = (y) => (W + ((Wt - W) * y) / H) / 2, L = Math.hypot(H, (W - Wt) / 2), half = topAngle(W, Wt, H) / 2;
+  if (!TR) {
+    const base = [[-Wt / 2, H], [-W / 2, 0], [W / 2, 0], [Wt / 2, H]], radii = [0, R, R, 0];
+    return { W, Wt, H, L, base, radii, poly: roundPoly(base, radii), spring: H };
+  }
+  const spring = H * (1 - TR / Math.tan(half) / L), ym = (spring + (H * R * Math.tan(half)) / L) / 2;
+  const base = [[-Wt / 2, H], [-w(ym), ym], [-W / 2, 0], [W / 2, 0], [w(ym), ym], [Wt / 2, H]], radii = [TR, 0, R, R, 0, TR];
+  return { W, Wt, H, L, base, radii, poly: roundPoly(base, radii), spring };
+}
+// The point on a panel's left or right side (sx -1 or 1) where its top curve springs, moved in cm in from the edge
+// and down cm down the side.
+export function springPoint(p, sx, inset = 0, down = 0) {
+  const d = (p.W - p.Wt) / 2 / p.L, h = p.H / p.L, x = (p.W + ((p.Wt - p.W) * p.spring) / p.H) / 2;
+  return [sx * (x + d * down - h * inset), p.spring - h * down - d * inset];
+}
+// a panel's top edge from its right spring point over the curve to its left one, and the rest of its outline: the U
+// down the left side, across the base and up the right
+export const topPath = (p) => subPath(p.poly, springPoint(p, 1), springPoint(p, -1));
+export const sidePath = (p) => subPath(p.poly, springPoint(p, -1), springPoint(p, 1));
+// how high a panel's top edge is at x
+export function topAt(p, x) {
+  const t = topPath(p);
+  for (let i = 1; i < t.length; i++) {
+    const [a, b] = [t[i - 1], t[i]];
+    if (x <= a[0] && x >= b[0] && a[0] > b[0]) return a[1] + ((b[1] - a[1]) * (a[0] - x)) / (a[0] - b[0]);
+  }
+  return p.spring;
+}
+// half a millimetre below the spring point: there the stitch line inside a curve is surely still straight
+export const LEVEL = 0.05;
 const flapBase = (g) => [[-g.Wt / 2, 0], [g.Wt / 2, 0], [g.Wt / 2, -g.F], [-g.Wt / 2, -g.F]];
 // the flap as it hangs over the front, from the top edge (y = 0) down
-export const flapOutline = (g) => roundPoly(flapBase(g), [0, 0, g.flapR, g.flapR]);
-export const flapStitch = (g, e) => insetRounded(flapBase(g), [0, 0, g.flapR, g.flapR], e);
-export const frontStitch = (g, e) => insetRounded(frontBase(g), [0, g.R, g.R, 0], e);
+const down = (pts, y) => pts.map((q) => [q[0], q[1] - y]);
+export const flapOutline = (g) => (g.flapArch ? down(g.flapArch.poly, g.F) : roundPoly(flapBase(g), [0, 0, g.flapR, g.flapR]));
+export const flapStitch = (g, e) => (g.flapArch ? down(insetRounded(g.flapArch.base, g.flapArch.radii, e), g.F) : insetRounded(flapBase(g), [0, 0, g.flapR, g.flapR], e));
+export const frontStitch = (g, e) => insetRounded(g.front.base, g.front.radii, e);
+export const backStitch = (g, e) => insetRounded(g.back.base, g.back.radii, e);
 
 export function logoPlace(st, g) {
   const flap = hasFlap(st.style), pos = st.logoPos === 'auto' ? (flap ? 'flap' : 'front') : st.logoPos;
@@ -71,7 +121,7 @@ const gapsMm = (runs) => {
 };
 
 // which part of the bag each leather piece belongs to (anything else is body)
-const PIECE_PART = { 'Back + flap': 'flap', Gusset: 'sides', Side: 'sides', Base: 'sides', Welt: 'sides', Strap: 'strap', Handle: 'strap', 'Weaving lace': 'strap' };
+const PIECE_PART = { 'Back + flap': 'flap', Flap: 'flap', Top: 'flap', Gusset: 'sides', Side: 'sides', Base: 'sides', Welt: 'sides', Strap: 'strap', Handle: 'strap', 'Weaving lace': 'strap' };
 const colourName = (c) => ([...LCOL, ...YCOL].find((x) => x[1].toLowerCase() === c.toLowerCase()) || ['custom colour'])[0];
 export const leatherLabel = (l) => `${MAT[l.t].n}, ${colourName(l.c).toLowerCase()}`;
 
@@ -165,10 +215,13 @@ export function buildPattern(st) {
     joinLen = C;
     P.push({ name: 'Strap', count: 1, base: rect(g.L, g.S), dims: fmt(g.L) + ' × ' + fmt(g.S), spine: 1 });
   } else {
-    const front = shaped({ name: flap ? 'Front' : 'Front / back', count: flap ? 1 : 2, quilt: 1, dims: fmt(g.W) + ' × ' + fmt(g.H) }, frontBase(g), [0, g.R, g.R, 0]);
-    // the stitch line's top corners: the U-shaped seam runs between them
-    const A = front.stitch[0], B = front.stitch.at(-1);
-    front.holes = punch(front.stitch, pitch).holes;
+    const arched = g.topR ? ` · top corners ${fmt(g.topR)} radius` : '';
+    const front = shaped({ name: flap ? 'Front' : 'Front / back', count: flap ? 1 : 2, quilt: 1, dims: fmt(g.W) + ' × ' + fmt(g.front.H) + arched }, g.front.base, g.front.radii);
+    // the stitch line's top corners: the U-shaped seam runs between them. Under a rounded top it stops where the
+    // curve springs, so the gusset ends level with that, and the curve above it is a free edge
+    const A = g.topR ? springPoint(g.front, -1, m, m) : front.stitch[0], B = g.topR ? springPoint(g.front, 1, m, m) : front.stitch.at(-1);
+    if (g.topR && g.s !== 'pouch') front.note = 'the gusset ends where the curve starts; finish the edge above it';
+    front.holes = punch(front.stitch, pitch, { anchors: g.topR ? [A, B] : [] }).holes;
     const U = punch(subPath(front.stitch, A, B), pitch, { closed: false });
     const uLen = U.runs.reduce((a, r) => a + r.len, 0), uGaps = U.runs.reduce((a, r) => a + r.n, 0), loop = plen(front.stitch, true);
     // a and b: the parts the seam joins, the panel first (its piece carries the seam's thread)
@@ -187,7 +240,26 @@ export function buildPattern(st) {
       front.sewn = front.count * loop;
       topRow('body', frontTop.l * front.count, frontTop.h * front.count);
       let backName = 'Back', flapRow = null;
-      if (flap) {
+      if (flap && g.topR) {
+        // a curved edge cannot fold, so a rounded top is three pieces: the back and the flap, their tops cut to the
+        // same curve, and a strip between them that bends over it. Each side of the strip is punched like the curve
+        // it joins; the strip is wider than the gusset by one leather thickness for each seam, as a fold would be.
+        const tf = tOf('flap'), C = springPoint(g.back, -1, m, LEVEL), E = springPoint(g.back, 1, m, LEVEL), flapPt = ([x, y]) => [x, y - g.H];
+        const back = shaped({ name: 'Back', count: 1, quilt: 1, dims: fmt(g.W) + ' × ' + fmt(g.H) + arched }, g.back.base, g.back.radii);
+        back.holes = punch(back.stitch, pitch, { anchors: [A, B, C, E] }).holes;
+        back.sewn = plen(back.stitch, true);
+        const fl = shaped({ name: 'Flap', count: 1, quilt: 1, dims: fmt(Math.max(g.Wt, g.flapW)) + ' × ' + fmt(g.F) + arched, note: 'its rounded top is sewn to the top strip' }, down(g.flapArch.base, g.F), g.flapArch.radii);
+        fl.holes = punch(fl.stitch, pitch, { anchors: [flapPt(C), flapPt(E)] }).holes;
+        fl.sewn = plen(fl.stitch, true);
+        const arc = punch(subPath(back.stitch, E, C), pitch, { closed: false }).runs;
+        const lid = strip({ name: 'Top', count: 1, note: 'bends over the curve between the back and the flap' }, g.D + 2 * tf, arc);
+        lid.dims = fmt(g.D + 2 * tf) + ' × ' + fmt(lid.length);
+        lid.sewn = 2 * lid.endLen; // its two ends; the long rows are the back and flap seams
+        P.push(back, lid, fl);
+        const aLen = arc.reduce((a, r) => a + r.len, 0), aGaps = arc.reduce((a, r) => a + r.n, 0), lidSeam = (n) => ({ n, l: aLen, h: aGaps + 1, joined: true, gaps: gapsMm(arc), parts: ['flap', 'flap'] });
+        seams.push(uSeam('Front ↔ gusset', 'body', 'sides'), uSeam('Back ↔ gusset', 'flap', 'sides'), lidSeam('Back ↔ top'), lidSeam('Flap ↔ top'));
+        if (!isC('flap')) flapRow = { n: 'Flap edge', l: fl.sewn - aLen, h: fl.holes.length - aGaps + 1, joined: false };
+      } else if (flap) {
         // the back carries on over the top and down the front as the flap;
         // each 90° fold over the gusset takes about one leather thickness of extra length
         const tf = tOf('flap'), top = g.H + g.D + g.F + 2 * tf;
@@ -269,7 +341,7 @@ export function buildPattern(st) {
   }
 
   if (!chain && (g.s === 'crossbody' || g.s === 'bucket')) hw.push([`D-rings, ${dRingFor(g.S)} mm inside width`, `2, to fit the ${fmt(g.S)} strap, each on a leather tab`, 1]);
-  if (g.s === 'pouch') hw.push(['Metal zip with pull', fmt(Math.ceil(g.Wt - 1)) + ' or the next stock length up', 1]);
+  if (g.s === 'pouch') hw.push(['Metal zip with pull', fmt(Math.ceil(plen(topPath(g.front), false) - 1)) + ' or the next stock length up', 1]);
   if (flap && st.clasp === 'turnlock') hw.push(['Twist-lock clasp set (base with its turn piece, slotted flap plate and backing plate)', '1', 1]);
   if (flap && st.clasp === 'snap') hw.push(['Magnetic snap, 14–18 mm', '1 pair', 1]);
   const quilted = st.quilt > 0 && !isC('body'); // crochet is not quilted
@@ -280,10 +352,11 @@ export function buildPattern(st) {
     const onCrochet = logoOnCrochet(st, g), finish = onCrochet ? 'plate' : st.finish;
     const fin = { deboss: 'blind deboss: brass stamp pressed into damp veg-tan before assembly', foil: 'gold foil: hot-foil stamp with a brass die, before assembly', plate: onCrochet ? 'metal plate: engraved, its prongs set through a leather patch behind the crochet' : 'metal plate: engraved, fixed with prongs or screws before lining' }[finish];
     hw.push([`Hook & Chain logo, ${LNAME[st.logo]}, ${fmt(pl.w)} wide`, fin, finish === 'plate' ? 1 : 0]);
-    const backFlap = P.find((p) => p.name === 'Back + flap');
-    const tgt = pl.pos === 'flap' ? backFlap : pl.pos === 'back' ? backFlap || P.find((p) => p.name === 'Front / back') : P.find((p) => /^Front/.test(p.name));
-    // on the flap the logo is measured from the flap's free edge, and reads upside down on the flat piece
-    if (tgt && g.s !== 'bucket') tgt.logo = { x: pl.x, y: pl.pos === 'flap' ? tgt.topEdge - (pl.y - (g.H - g.F)) : pl.y, w: pl.w, h: pl.h, rot: pl.pos === 'flap' ? 180 : 0 };
+    const arch = P.find((p) => p.name === 'Flap'), backFlap = P.find((p) => p.name === 'Back + flap' || p.name === 'Back');
+    const tgt = pl.pos === 'flap' ? arch || backFlap : pl.pos === 'back' ? backFlap || P.find((p) => p.name === 'Front / back') : P.find((p) => /^Front/.test(p.name));
+    if (tgt && tgt === arch) tgt.logo = { x: pl.x, y: pl.y - g.H, w: pl.w, h: pl.h, rot: 0 };
+    // on a back and flap in one the logo is measured from the flap's free edge, and reads upside down on the flat piece
+    else if (tgt && g.s !== 'bucket') tgt.logo = { x: pl.x, y: pl.pos === 'flap' ? tgt.topEdge - (pl.y - (g.H - g.F)) : pl.y, w: pl.w, h: pl.h, rot: pl.pos === 'flap' ? 180 : 0 };
   }
   const brand = st.logo === 'none' ? 'mono' : st.logo;
   if (st.engrave && flap && st.clasp === 'turnlock') hw.push(['Clasp engraving', 'H&C ' + LNAME[brand].toLowerCase() + ', laser engraved']);
@@ -299,7 +372,7 @@ export function buildPattern(st) {
     p.leather = leatherOf(st, p.part);
   }
   // stiffener backs the panels and gusset of any leather that cannot hold its own shape
-  const s2 = P.filter((p) => !p.lining && MAT[p.leather.t].stiff && (p.quilt || p.name === 'Gusset' || p.name === 'Side' || p.name === 'Base')).reduce((a, p) => a + Math.abs(area(p.poly)) * p.count, 0);
+  const s2 = P.filter((p) => !p.lining && MAT[p.leather.t].stiff && (p.quilt || p.name === 'Gusset' || p.name === 'Top' || p.name === 'Side' || p.name === 'Base')).reduce((a, p) => a + Math.abs(area(p.poly)) * p.count, 0);
   if (s2 > 0) hw.push(['Stiffener (bonded leather or Salpa), 0.8 mm', (s2 / 929.03).toFixed(1) + ' sq ft, cut 3 mm inside the stitch line']);
   if (st.edgeCol && P.some((p) => !p.lining && !isCrochet(p.leather.t))) hw.push(['Edge paint', (EDGE.find((x) => x[1] === st.edgeCol) || ['custom'])[0]]);
 
@@ -369,7 +442,7 @@ export function buildPattern(st) {
     if (p.name === 'Base' && g.s === 'bucket') work = `in the round from a ring, increasing evenly to ${count(Math.PI * g.W, gs)} stitches in about ${count(g.W / 2, gr)} rounds`;
     else if (p.name === 'Side wall') work = `in the round on ${count(Math.PI * g.W, gs)} stitches${Math.abs(g.Wt - g.W) > 0.05 ? `, shaping to ${count(Math.PI * g.Wt, gs)} at the top,` : ''} for ${count(g.sideLen, gr)} rounds`;
     else if (p.spine) work = `${count(Math.min(w, h), gs)} stitches wide for ${count(Math.max(w, h), gr)} rows`;
-    else if (/^(Front|Back)/.test(p.name)) work = `${count(g.W, gs)} stitches at the base${Math.abs(g.Wt - g.W) > 0.05 ? `, shaping to ${count(g.Wt, gs)} at the top` : ''}, for ${count(h, gr)} rows`;
+    else if (/^(Front|Back)/.test(p.name)) work = `${count(g.W, gs)} stitches at the base${Math.abs(g.Wt - g.W) > 0.05 ? `, shaping to ${count(g.Wt, gs)} at the top` : ''}, for ${count(h, gr)} rows${g.topR ? `, decreasing at both ends over the last ${count(g.H - g.back.spring, gr)} to follow the rounded top` : ''}`;
     else work = `${count(w, gs)} stitches for ${count(h, gr)} rows`;
     Object.assign(p, { crochet: 1, nostitch: 1, holes: [], sewn: 0, work, mat: leatherLabel(p.leather) });
     p.note = `crochet ${work}${p.wrap ? '; wrap it round cord filler and sew it closed along the underside' : ''}${p.note ? '; ' + p.note : ''}`;
