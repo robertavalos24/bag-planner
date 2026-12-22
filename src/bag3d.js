@@ -16,6 +16,7 @@ import { roundPoly, subPath } from './geometry.js';
 import { geo, frontBase, flapOutline, flapStitch, frontStitch, logoPlace, hasChain } from './pattern.js';
 import { leatherMaterial, bobbleMaterial, bobbleShadowMaterial, disposeMaterial, withUv2 } from './leather-material.js';
 import { BOBBLE, bobbleSites, bobbleMeshes, placeBobbles } from './bobbles.js';
+import { SHADOW_Y } from './studio.js';
 import { panelGeometry, patchGeometry, gussetGeometry, wallGeometry, beadGeometry, beadCap, bandGeometry, bandFrames, bulge, gussetBow, pathFrame, densify, cmUV, quiltLift, quiltLines, spanAt, swell } from './shapes3d.js';
 
 /* ---------- materials, kept from one build to the next ---------- */
@@ -817,7 +818,7 @@ export function buildBag(st, group) {
   const m = 3.4, fw = g.W, fd = bucket ? g.W : pouch ? D + 0.3 : D;
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(fw + 2 * m, fd + 2 * m), contactMaterial(fw, fd, bucket, m));
   shadow.rotation.x = -Math.PI / 2;
-  shadow.position.y = 0.03;
+  shadow.position.y = SHADOW_Y;
   shadow.renderOrder = -1;
   shadow.userData.nofit = true;
   group.add(shadow);

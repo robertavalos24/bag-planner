@@ -4,7 +4,7 @@ import { downloadBlob, buildDXF, printTiles } from './exports.js';
 import { STYLES, STYLE_NAMES, SL, MAT, EDGE, THICK, PITCH, SEAM_TIPS, LNAME, DEFAULTS, CONE_M, hasFlap as flapStyle, chainStyles, sliderFor, PARTS, partName, partsFor, leatherOf, isMixed, isCrochet, paletteOf, nearestColour, colourName, MIXES } from './data.js';
 import { sanitize } from './design.js';
 import { buildBag, disposeTree, resetLogos } from './bag3d.js';
-import { studioEnvironment, frameTop } from './studio.js';
+import { studioEnvironment, frameTop, STAND_TOP } from './studio.js';
 import { leatherThumbs, initLeathers, syncLeathers } from './leather-view.js';
 import { setupInstall, keepOffline } from './app-shell.js';
 import { geo, buildPattern, formats, logoOnCrochet } from './pattern.js';
@@ -97,7 +97,7 @@ function build3D(){
  const shut=measure();R3.bag.pose(1);const wide=measure(shut.top);R3.bag.pose(R3.open);
  R3.box=shut;R3.boxOpen=wide;
  // the plinth: a low round stand a little wider than the bag
- const pr=Math.ceil(shut.foot*0.52+4);R3.plinth.scale.set(pr,1.6,pr);R3.plinth.position.y=-0.86;R3.ground.position.y=-1.66; // its top a hair under the bag's base, so the two never flicker where the open bag shows its floor
+ const pr=Math.ceil(shut.foot*0.52+4);R3.plinth.scale.set(pr,1.6,pr);R3.plinth.position.y=STAND_TOP-0.8;R3.ground.position.y=STAND_TOP-1.6; // its top a hair under the bag's base (studio.js)
  // the sun's shadow covers just the bag and its strap, so it stays sharp
  const far=Math.max(shut.whole.x,shut.whole.y,shut.whole.z,wide.whole.x,wide.whole.y,wide.whole.z),ext=Math.ceil((far*0.75+12)/5)*5,sc=R3.sun.shadow.camera;
  if(sc.right!==ext){Object.assign(sc,{left:-ext,right:ext,top:ext,bottom:-ext});sc.updateProjectionMatrix()}

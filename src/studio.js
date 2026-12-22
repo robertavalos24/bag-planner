@@ -14,6 +14,11 @@ export function floorShade(r) {
   return 0.08 + 0.7 * u * u * (3 - 2 * u);
 }
 
+// Heights, in cm, of what the bag stands on. The bag's base is at 0. The stand's top is a hair under it, so the two
+// never flicker where an open bag shows its floor, and the soft shadow under the bag lies between them: on the
+// stand, and under the bag's floor, so the floor is not darkened by it when you look down into the bag.
+export const STAND_TOP = -0.1, SHADOW_Y = -0.05;
+
 // How high the picture of the bag reaches, for the camera to fit. `allTop` is the top of everything, a shoulder
 // strap included; `bagTop` and `bagBase` are the bag without one. Shut, the picture takes in six tenths of the
 // bag's height of strap and lets the rest go out of the top, so the bag fills the view. Open, pass what that came

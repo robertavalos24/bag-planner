@@ -2,7 +2,8 @@
 // horizon, the panel mirrors the floor 7 / tan(e) from the middle of the room.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { floorShade, FLOOR_DEPTH, frameTop } from '../src/studio.js';
+import { readFileSync } from 'node:fs';
+import { floorShade, FLOOR_DEPTH, frameTop, STAND_TOP, SHADOW_Y } from '../src/studio.js';
 
 const mirrored = (deg) => floorShade(FLOOR_DEPTH / Math.tan((deg * Math.PI) / 180));
 
@@ -38,4 +39,24 @@ test('the camera frames an opened bag no higher over it than when it was shut', 
   assert.equal(frameTop(47, 47, 0, 30), 47);
   // and a bag that does not stand on the floor is measured from its own base
   assert.ok(Math.abs(frameTop(90, 20, 10) - 26) < 1e-9);
+});
+
+test('the soft shadow under the bag lies on the stand, below the bag’s base', () => {
+  // The bag's base is at 0 and its floor is seen from inside when the bag is open: a shadow above 0 would lie over
+  // that floor and darken it, as it once did. So the shadow lies under the base and over the stand's top.
+  assert.ok(SHADOW_Y < 0, 'under the bag’s base');
+  assert.ok(STAND_TOP < SHADOW_Y, 'over the stand’s top');
+  // each gap is wider than the depth the picture can tell apart from as far off as the view zooms out (500 cm,
+  // with the camera's near plane at 1 cm and 24 bits of depth), three times over, so nothing flickers
+  const finest = (500 * 500) / (1 * 2 ** 24);
+  assert.ok(-SHADOW_Y >= 3 * finest, 'room between the shadow and the base');
+  assert.ok(SHADOW_Y - STAND_TOP >= 3 * finest, 'room between the stand and the shadow');
+  // and the stand stays a hair under the bag, never a visible step
+  assert.ok(STAND_TOP >= -0.15);
+});
+
+test('the script and the bag use those heights, not numbers of their own', () => {
+  const read = (f) => readFileSync(new URL('../src/' + f, import.meta.url), 'utf8');
+  assert.match(read('bag3d.js'), /shadow\.position\.y = SHADOW_Y;/);
+  assert.match(read('main.js'), /R3\.plinth\.position\.y=STAND_TOP-0\.8;/);
 });
