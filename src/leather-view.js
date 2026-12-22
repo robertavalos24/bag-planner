@@ -9,7 +9,7 @@ import { rnd, grainCanvas } from './grain.js';
 import { leatherMaterial, bobbleMaterial, bobbleShadowMaterial, disposeMaterial } from './leather-material.js';
 import { bobbleSites, bobbleMeshes } from './bobbles.js';
 
-const W = 8, H = 6; // the sample piece, in cm; its grain is the same size as on the bag
+const W = 8, H = 6, CORNER = 0.6; // the sample piece and its rounded corners, in cm; its grain is the same size as on the bag
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function shade(hex, amt) {
@@ -20,7 +20,7 @@ function shade(hex, amt) {
 // a piece W × H cm with rounded corners, laid over a roll so the light runs across it; its uv is in cm from
 // its middle, so a centred grain (an alligator's belly) has its middle row of scales down the middle
 function pieceGeometry() {
-  const g = new THREE.PlaneGeometry(W, H, 80, 60), p = g.attributes.position, uv = g.attributes.uv, r = 0.6;
+  const g = new THREE.PlaneGeometry(W, H, 80, 60), p = g.attributes.position, uv = g.attributes.uv, r = CORNER;
   for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) - 0.5) * W, (uv.getY(i) - 0.5) * H);
   for (let i = 0; i < p.count; i++) {
     let x = p.getX(i), y = p.getY(i);
@@ -34,6 +34,23 @@ function pieceGeometry() {
   g.computeVertexNormals();
   g.setAttribute('uv2', uv); // the grain's hollows (ambient occlusion) are read through a second uv set
   return g;
+}
+
+// How much of the piece's height a picture takes in, in cm: the whole piece with a little room round it, or, filling
+// the frame, the share f of it. The camera, which sees 26° from top to bottom, stands back until it sees just that.
+const TAN = Math.tan(THREE.MathUtils.degToRad(13));
+const viewHeight = (aspect, fill, f) => (fill ? Math.min(H * f, (W * f) / aspect) : Math.max(H * 1.08, (W * 1.08) / aspect));
+// The piece's edge as a picture w × h of the whole piece shows it: [x, y] in pixels, in order round it.
+export function pieceOutline(w, h) {
+  const d = viewHeight(w / h, false) / 2 / TAN, pts = [];
+  const add = (x, y) => { const s = 1 / ((d + (x * x) / 16) * TAN); pts.push([((1 + (x * s * h) / w) / 2) * w, ((1 - y * s) / 2) * h]); };
+  for (let q = 0; q < 4; q++) {
+    const cx = (q % 3 ? -1 : 1) * (W / 2 - CORNER), cy = (q < 2 ? 1 : -1) * (H / 2 - CORNER);
+    for (let i = 0; i <= 8; i++) { const a = ((q + i / 8) * Math.PI) / 2; add(cx + CORNER * Math.cos(a), cy + CORNER * Math.sin(a)); }
+    // the long edges bow in the picture, as the piece lies over a roll, so they take points of their own
+    if (q % 2 === 0) for (let i = 1; i < 12; i++) add(cx * (1 - i / 6), Math.sign(cy) * (H / 2));
+  }
+  return pts;
 }
 
 // the studio: one small renderer shared by every sample; false where WebGL is not available
@@ -88,10 +105,9 @@ function paint(canvas, k, col, a, fill) {
   const { width: w, height: h } = canvas;
   if (s.w !== w || s.h !== h) { s.renderer.setSize(w, h, false); s.w = w; s.h = h; }
   // filling the frame, a leather shows about 4 cm of its grain; stitches are far bigger, so crochet shows nearly the whole piece
-  const f = isCrochet(k) ? 0.92 : 0.55;
-  const cam = s.cam, vh = fill ? Math.min(H * f, (W * f) / (w / h)) : Math.max(H * 1.08, (W * 1.08) / (w / h));
+  const cam = s.cam, vh = viewHeight(w / h, fill, isCrochet(k) ? 0.92 : 0.55);
   cam.aspect = w / h;
-  cam.position.set(0, 0, vh / 2 / Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)));
+  cam.position.set(0, 0, vh / 2 / TAN);
   cam.lookAt(0, 0, 0);
   cam.updateProjectionMatrix();
   s.mesh.material = sampleMat(k, col);
@@ -144,15 +160,24 @@ export function inTurns(next, { frame = (f) => requestAnimationFrame(f), now = (
   return () => { if (!waiting) { waiting = true; frame(turn); } };
 }
 
+// Every lit picture is drawn in these turns, and none all at once: a material's relief takes up to a quarter of a
+// second to work out the first time it is drawn, and where 3D is drawn without a graphics card every picture takes
+// a good part of a frame. The samples up close come first, while they are open, then the picker's swatches.
+const turns = inTurns(nextJob);
+function nextJob() {
+  const job = (V && nextDraw()) || (thumbs && nextThumb());
+  // the studio is set up in a turn of its own: without a graphics card, that alone takes a second
+  return job && S === undefined ? () => { if (studio()) S.renderer.getContext().flush(); } : job || null;
+}
+
 // The material picker's swatches, each lit like the samples. They are canvases drawn straight from the
 // 3D render (no image files made from it), and are drawn again when their size or the colour changes.
-// A material's relief takes up to a quarter of a second to work out the first time it is drawn, so the swatches
-// are drawn in turns and not all at once: one never drawn shows its plain colour until its turn, and one being
-// recoloured keeps its picture until then. col is the chosen colour, yarn whether it is a yarn colour.
+// One never drawn shows its plain colour until its turn, and one being recoloured keeps its picture until then.
+// col is the chosen colour, yarn whether it is a yarn colour.
 let thumbs = null;
 export function leatherThumbs(el, col, yarn) {
   if (!thumbs) {
-    thumbs = { el, pass: inTurns(nextThumb) };
+    thumbs = { el };
     new ResizeObserver(drawThumbs).observe(el);
   }
   Object.assign(thumbs, { col, yarn });
@@ -161,15 +186,13 @@ export function leatherThumbs(el, col, yarn) {
 const thumbColour = (c) => colourFor(c.parentElement.dataset.v, thumbs.col, thumbs.yarn);
 function drawThumbs() {
   for (const c of thumbs.el.querySelectorAll('canvas')) c.style.background = thumbColour(c);
-  thumbs.pass();
+  turns();
 }
 // the next swatch whose picture is not of its present size and colour, as a job that draws it
 function nextThumb() {
   for (const c of thumbs.el.querySelectorAll('canvas')) {
     const at = place(c), k = c.parentElement.dataset.v, col = thumbColour(c), key = at && `${at[0]}x${at[1]}${col}`;
     if (!at || c.dataset.drawn === key) continue;
-    // the studio is set up in a turn of its own: where 3D is drawn without a graphics card, that alone takes a second
-    if (S === undefined) return () => { if (studio()) S.renderer.getContext().flush(); };
     return () => {
       fit(c);
       c.dataset.drawn = key;
@@ -219,7 +242,7 @@ let V = null;
 // get() returns the design; chooseLeather(k) and chooseColour(hex) change it; pause(on) stops the bag's own 3D while the samples show
 export function initLeathers({ get, chooseLeather, chooseColour, pause }) {
   const dlg = $('leathers'), grid = $('lgrid'), cols = $('lcolors');
-  V = { dlg, grid, cols, get, key: null, a: -0.6, raf: 0, anim: 0 };
+  V = { dlg, grid, cols, get, key: null, a: -0.6, anim: 0, hover: null, tick: 0, when: new Map() };
   const card = (k, facts) => `<button class="lcard" data-v="${k}" aria-pressed="false"><canvas class="lsample" aria-hidden="true"></canvas><span class="ledgew"></span><span class="lname">${esc(MAT[k].n)}</span><span class="llook">${esc(MAT[k].look)}</span><span class="lfacts">${facts.filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</span><span class="lfeel">${esc(MAT[k].feel)}</span></button>`;
   const leather = (k) => { const f = leatherFacts(k); return card(k, [f.finish, f.shape, f.edges, f.thick, f.extra, f.skin]); };
   const stitch = (k) => { const f = crochetFacts(k); return card(k, [f.yarn, f.hook, f.gauge, f.thick, f.use]); };
@@ -228,13 +251,16 @@ export function initLeathers({ get, chooseLeather, chooseColour, pause }) {
   cols.onclick = (e) => { const b = e.target.closest('button'); if (b) chooseColour(b.dataset.c); };
   // the light follows the pointer across a sample; on a touch screen, slide sideways along one
   grid.addEventListener('pointermove', (e) => {
-    const c = e.target.closest('.lcard')?.querySelector('.lsample');
-    if (!c) return;
-    const r = c.getBoundingClientRect();
+    V.hover = e.target.closest('.lcard');
+    if (!V.hover) return;
+    const r = V.hover.firstElementChild.getBoundingClientRect();
     cancelAnimationFrame(V.anim);
     light(((e.clientX - r.left) / r.width) * 2 - 1);
   });
-  new ResizeObserver(() => { if (dlg.open) draw(); }).observe(grid);
+  grid.addEventListener('pointerleave', () => { V.hover = null; });
+  // a sample that comes into view, or changes size, is drawn before those out of view
+  dlg.addEventListener('scroll', turns, { passive: true });
+  new ResizeObserver(turns).observe(grid);
   $('leathersOpen').onclick = () => {
     dlg.showModal();
     pause(true);
@@ -248,8 +274,7 @@ export function initLeathers({ get, chooseLeather, chooseColour, pause }) {
 }
 function light(a) {
   V.a = Math.max(-1, Math.min(1, a));
-  cancelAnimationFrame(V.raf);
-  V.raf = requestAnimationFrame(draw);
+  turns();
 }
 // on opening, the light passes once across the samples, so the grain and the shine show
 function sweep() {
@@ -263,12 +288,46 @@ function sweep() {
   V.anim = requestAnimationFrame(step);
 }
 const cards = () => V.grid.querySelectorAll('.lcard');
-function draw() {
-  const { ltype, lcol } = V.get(), yarn = isCrochet(ltype);
-  for (const card of cards()) {
-    const c = card.firstElementChild, k = card.dataset.v, col = colourFor(k, lcol, yarn);
-    if (fit(c) && !paint(c, k, col, V.a, false)) flat(c, k, col);
-  }
+// Which sample to draw next: its place in the list, or -1 when every picture is up to date. Each sample says whether
+// its picture is out of date (stale), whether it is in view (seen), whether the pointer is on it (hover), and when
+// it was last drawn (at: a count that goes up with every drawing; 0 if never).
+// Those in view come first: one with no picture yet, then the one under the pointer, then the one drawn longest
+// ago. Those out of view follow, again the one drawn longest ago first.
+export function nextSample(list) {
+  let best = -1, least = Infinity;
+  list.forEach((s, i) => {
+    if (!s.stale) return;
+    const rank = s.seen ? (!s.at ? 0 : s.hover ? 1 : 2 + s.at) : 1e12 + s.at;
+    if (rank < least) { least = rank; best = i; }
+  });
+  return best;
+}
+// the next sample up close whose picture is not of its present size, colour and light, as a job that draws it
+function nextDraw() {
+  if (!V.dlg.open) return null;
+  const { ltype, lcol } = V.get(), yarn = isCrochet(ltype), box = V.dlg.getBoundingClientRect();
+  const list = [...cards()].map((card) => {
+    const c = card.firstElementChild, k = card.dataset.v, col = colourFor(k, lcol, yarn), at = place(c), r = c.getBoundingClientRect();
+    const key = at && `${at[0]}x${at[1]}${col}@${V.a}`;
+    return { c, k, col, key, stale: !!at && c.dataset.drawn !== key, seen: r.bottom > box.top && r.top < box.bottom, hover: card === V.hover, at: V.when.get(c) || 0 };
+  });
+  const s = list[nextSample(list)];
+  return s ? () => {
+    fit(s.c);
+    s.c.dataset.drawn = s.key;
+    V.when.set(s.c, ++V.tick);
+    if (!paint(s.c, s.k, s.col, V.a, false)) flat(s.c, s.k, s.col);
+  } : null;
+}
+// a sample not yet drawn: the piece's own shape in its plain colour
+function blank(c, col) {
+  const x = c.getContext('2d');
+  x.clearRect(0, 0, c.width, c.height);
+  x.beginPath();
+  for (const [px, py] of pieceOutline(c.width, c.height)) x.lineTo(px, py);
+  x.closePath();
+  x.fillStyle = col;
+  x.fill();
 }
 // keep the open dialog in step with the design: the chosen leather and colour
 export function syncLeathers(st) {
@@ -284,7 +343,12 @@ export function syncLeathers(st) {
   $('lsub').textContent = `In ${name === 'Custom' ? 'your colour' : name.toLowerCase()}${yarn ? ' yarn' : ''}, with ${yarn ? 'the leathers' : 'the crochet stitches'} in the nearest ${yarn ? 'leather' : 'yarn'} colour. Move across a sample to move the light, and choose one to use it on your bag.`;
   if (V.key !== kind + st.lcol) {
     V.key = kind + st.lcol;
-    for (const b of cards()) b.children[1].innerHTML = edgeSVG(b.dataset.v, colourFor(b.dataset.v, st.lcol, yarn));
-    draw();
+    for (const b of cards()) {
+      const c = b.firstElementChild, col = colourFor(b.dataset.v, st.lcol, yarn);
+      b.children[1].innerHTML = edgeSVG(b.dataset.v, col);
+      // a sample never drawn shows its plain shape until its turn; one being recoloured keeps its picture until then
+      if (!c.dataset.drawn && fit(c)) blank(c, col);
+    }
+    turns();
   }
 }
