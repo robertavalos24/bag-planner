@@ -5,7 +5,7 @@ import { STYLES, STYLE_NAMES, SL, MAT, EDGE, THICK, PITCH, SEAM_TIPS, LNAME, DEF
 import { sanitize } from './design.js';
 import { buildBag, disposeTree, resetLogos } from './bag3d.js';
 import { studioEnvironment, frameTop, STAND_TOP } from './studio.js';
-import { frameTime } from './motion.js';
+import { frameTime, easeShare } from './motion.js';
 import { leatherThumbs, initLeathers, syncLeathers } from './leather-view.js';
 import { setupInstall, keepOffline } from './app-shell.js';
 import { geo, buildPattern, formats, logoOnCrochet } from './pattern.js';
@@ -81,7 +81,8 @@ function init3D(){
    }
    if(R3.fly){const f=R3.fly;f.u=Math.min(1,f.u+(calm()?1:dt/0.9));const k=smooth(f.u);
     cam.position.lerpVectors(f.p0,f.p1,k);ctr.target.lerpVectors(f.t0,f.t1,k);redraw();if(f.u>=1)R3.fly=null}
-   ctr.update();if(R3.stale&&!R3.paused)draw();requestAnimationFrame(loop)};
+   ctr.dampingFactor=easeShare(dt);ctr.update(); // a turn by hand eases to rest in the same time whatever the pace of the frames
+   if(R3.stale&&!R3.paused)draw();requestAnimationFrame(loop)};
   requestAnimationFrame(loop);
  }catch(e){console.error(e);$('err').style.display='grid';R3=null}
 }
