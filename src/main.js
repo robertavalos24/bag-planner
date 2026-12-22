@@ -6,6 +6,7 @@ import { sanitize } from './design.js';
 import { buildBag, disposeTree, resetLogos } from './bag3d.js';
 import { studioEnvironment, frameTop, STAND_TOP } from './studio.js';
 import { frameTime, easeShare } from './motion.js';
+import { FINGER, CATCH, dotRad, topDotOut, nearestDot, cornerDot, sideDotY } from './dots.js';
 import { leatherThumbs, initLeathers, syncLeathers } from './leather-view.js';
 import { setupInstall, keepOffline } from './app-shell.js';
 import { geo, buildPattern, formats, logoOnCrochet } from './pattern.js';
@@ -64,11 +65,13 @@ function init3D(){
   // stands in the middle of what is left above it. Nothing else lies over the picture.
   let sized=''; // the width, height and clear band the picture was last sized for
   const size=()=>{const c=renderer.domElement,w=c.clientWidth,h=c.clientHeight;if(!w||!h){sized='';return}
-   const under=Math.min(h*0.4,$('vbar').offsetHeight+(w<560?16:26));
+   const narrow=w<560,under=Math.min(h*0.4,$('vbar').offsetHeight+(narrow?16:26));
    // the toolbar is watched for its height: when only its width has changed (Open now reads Close), all is as it was
    const now=w+' '+h+' '+under;if(now===sized)return;sized=now;
    R3.clear=1-under/h;
    renderer.setSize(w,h,false);cam.aspect=w/h;cam.setViewOffset(w,h,0,Math.round(under/2),w,h);
+   // the shape dots are larger on a narrow picture (dots.js)
+   if(narrow!==R3.narrow){R3.narrow=narrow;if(R3.bag)buildHandles(geo(st))}
    // a new size wipes the picture, and comes after the frame's turn to draw: drawn again at once, it never shows wiped
    if(R3.bag)draw()};
   size();const watch=new ResizeObserver(size);for(const el of [renderer.domElement,$('vbar')])watch.observe(el);
@@ -161,19 +164,21 @@ function hint(){
 }
 /* ---------- drag handles ---------- */
 const NAMES={W:'Width',H:'Height',D:'Depth',T:'Top taper',R:'Corner radius',TR:'Top corners',F:'Flap',FR:'Flap corners',L:'Strap'};
-function handleDefs(g){
+function handleDefs(g,rad){
  const V=(x,y,z)=>new THREE.Vector3(x,y,z),hs=[],fz=g.D/2;
  if(g.s==='bucket'){
   hs.push({k:'W',p:V(g.W/2,0,0),a:V(1,0,0),f:p=>2*p.x});
   hs.push({k:'T',p:V(g.Wt/2,g.H,0),a:V(1,0,0),f:p=>(1-2*p.x/g.W)*100});
   hs.push({k:'H',p:V(0,g.H,g.Wt/2),a:V(0,1,0),f:p=>p.y});
  }else{
-  hs.push({k:'W',p:V(g.W/2,0,0),a:V(1,0,0),f:p=>2*p.x});
+  // the taper's dot sits where the side ends, below a rounded top; the rounding's dot outside the middle of the curve,
+  // far enough that the two can be told apart while the top is still square (dots.js)
+  const ys=g.back.spring,out=topDotOut(rad);
+  // the width's dot stands on the side, above the base corner: on the corner it stood beside the corner's own dot, seen from the front
+  {const yw=sideDotY(g.R,out,ys),kw=1+(g.Wt/g.W-1)*yw/g.H;hs.push({k:'W',p:V(g.W*kw/2,yw,0),a:V(1,0,0),f:p=>2*p.x/kw})}
   hs.push({k:'H',p:V(0,g.H,fz),a:V(0,1,0),f:p=>p.y});
-  // the taper's dot sits where the side ends, below a rounded top; the rounding's dot just outside the middle of the curve
-  const ys=g.back.spring,D2=Math.SQRT1_2,out=2.2;
   hs.push({k:'T',p:V((g.W+(g.Wt-g.W)*ys/g.H)/2,ys,fz),a:V(1,0,0),f:p=>(1-2*p.x/g.W)*100*g.H/ys});
-  {const cx=g.Wt/2,cy=g.H,bow=Math.SQRT2-1,o=out-g.topR*bow;hs.push({k:'TR',p:V(cx+o*D2,cy+o*D2,fz),a:V(-D2,-D2,0),f:p=>(((cx-p.x)+(cy-p.y))*D2+out)/bow})}
+  {const c=cornerDot(g.Wt/2,g.H,g.topR,out);hs.push({k:'TR',p:V(c.x,c.y,fz),a:V(c.ax,c.ay,0),f:p=>c.radiusAt(p.x,p.y)})}
   if(g.s!=='pouch')hs.push({k:'D',p:V(0,0,fz),a:V(0,0,1),f:p=>2*p.z});
   hs.push({k:'R',p:V(g.W/2-g.R,0,fz),a:V(-1,0,0),f:p=>g.W/2-p.x});
   if(hasFlap()){
@@ -192,15 +197,15 @@ const rangeOf=k=>{const s=sliderFor(k,st.style)||{min:0,max:100,st:1};return k==
 function buildHandles(g){
  disposeTree(R3.hg);redraw();
  if(!R3.showH||R3.openTo||R3.open)return; // none while the bag is open or still closing: they mark its closed shape
- const rad=Math.max(0.42,Math.max(g.W,g.H)*0.017),flat=(color,o={})=>new THREE.MeshBasicMaterial({color:new THREE.Color(color).convertSRGBToLinear(),depthTest:false,transparent:true,toneMapped:false,...o});
- for(const h of handleDefs(g)){
+ const rad=dotRad(g.W,g.H,R3.narrow),flat=(color,o={})=>new THREE.MeshBasicMaterial({color:new THREE.Color(color).convertSRGBToLinear(),depthTest:false,transparent:true,toneMapped:false,...o});
+ for(const h of handleDefs(g,rad)){
   const ring=new THREE.Mesh(new THREE.SphereGeometry(rad*1.45,20,14),flat('#008080'));
   ring.position.copy(h.p);ring.renderOrder=9;R3.hg.add(ring);
   const dot=new THREE.Mesh(new THREE.SphereGeometry(rad,20,14),flat('#ffffff'));
   dot.position.copy(h.p);dot.renderOrder=10;R3.hg.add(dot);
   const arr=new THREE.Mesh(new THREE.ConeGeometry(rad*0.62,rad*1.5,12),flat('#008080'));
   arr.position.copy(h.p).addScaledVector(h.a,rad*2.6);arr.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),h.a);arr.renderOrder=10;R3.hg.add(arr);
-  const grab=new THREE.Mesh(new THREE.SphereGeometry(rad*2.6,12,8),new THREE.MeshBasicMaterial({visible:false}));
+  const grab=new THREE.Mesh(new THREE.SphereGeometry(rad*CATCH,12,8),new THREE.MeshBasicMaterial({visible:false}));
   grab.position.copy(h.p);grab.userData=h;R3.hg.add(grab);
  }
 }
@@ -606,7 +611,11 @@ $('openBag').onclick=()=>{if(!R3)return;tabOpened=false;setOpen(!R3.openTo);sync
 if(R3){
  const view=$('view'),ray=new THREE.Raycaster(),ndc=new THREE.Vector2(),tip=$('tip');
  const aim=e=>{const r=R3.renderer.domElement.getBoundingClientRect();ndc.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(ndc,R3.cam);return r};
- const hit=e=>{aim(e);const hs=R3.hg.children.filter(o=>o.userData.k);return ray.intersectObjects(hs)[0]?.object};
+ // the dot under the pointer: the nearest on screen within its reach, and a finger reaches further than a mouse (dots.js)
+ const side=new THREE.Vector3(),onScreen=(v,r)=>{v.project(R3.cam);return[(v.x+1)/2*r.width,(1-v.y)/2*r.height]};
+ const hit=e=>{const r=aim(e),hs=R3.hg.children.filter(o=>o.userData.k);side.setFromMatrixColumn(R3.cam.matrixWorld,0);
+  const at=hs.map(o=>{const [x,y]=onScreen(o.position.clone(),r),[x1,y1]=onScreen(o.position.clone().addScaledVector(side,o.geometry.parameters.radius),r);return{x,y,r:Math.hypot(x1-x,y1-y)}});
+  return hs[nearestDot(at,e.clientX-r.left,e.clientY-r.top,e.pointerType==='mouse'?0:FINGER)]};
  const showTip=(e,k)=>{const r=view.getBoundingClientRect();tip.style.display='block';tip.style.left=(e.clientX-r.left+16)+'px';tip.style.top=(e.clientY-r.top-38)+'px';tip.textContent=NAMES[k]+' '+(k==='T'?(st.T>0?'+':'')+st.T+'%':fmt(st[k]))};
  const touched=e=>{if(!e.target.closest('#vbar'))$('hint').hidden=true};
  view.addEventListener('pointerdown',touched,true);view.addEventListener('wheel',touched,{capture:true,passive:true});
