@@ -14,6 +14,14 @@ export function floorShade(r) {
   return 0.08 + 0.7 * u * u * (3 - 2 * u);
 }
 
+// How high the picture of the bag reaches, for the camera to fit. `allTop` is the top of everything, a shoulder
+// strap included; `bagTop` and `bagBase` are the bag without one. Shut, the picture takes in six tenths of the
+// bag's height of strap and lets the rest go out of the top, so the bag fills the view. Open, pass what that came
+// to as `shutTop`: the picture reaches no higher than that, or than the opened bag itself where a flap stands taller.
+export function frameTop(allTop, bagTop, bagBase, shutTop = null) {
+  return Math.min(allTop, shutTop === null ? bagTop + 0.6 * (bagTop - bagBase) : Math.max(bagTop, shutTop));
+}
+
 export function studioEnvironment(renderer) {
   const scene = new THREE.Scene(), box = new THREE.BoxGeometry(1, 1, 1), mats = [];
   const lit = (v, side = THREE.FrontSide) => { const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(v, v * 0.985, v * 0.96), side }); mats.push(m); return m; };

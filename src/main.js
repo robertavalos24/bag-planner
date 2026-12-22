@@ -4,7 +4,7 @@ import { downloadBlob, buildDXF, printTiles } from './exports.js';
 import { STYLES, STYLE_NAMES, SL, MAT, EDGE, THICK, PITCH, SEAM_TIPS, LNAME, DEFAULTS, CONE_M, hasFlap as flapStyle, chainStyles, sliderFor, PARTS, partName, partsFor, leatherOf, isMixed, isCrochet, paletteOf, nearestColour, colourName, MIXES } from './data.js';
 import { sanitize } from './design.js';
 import { buildBag, disposeTree, resetLogos } from './bag3d.js';
-import { studioEnvironment } from './studio.js';
+import { studioEnvironment, frameTop } from './studio.js';
 import { leatherThumbs, initLeathers, syncLeathers } from './leather-view.js';
 import { setupInstall, keepOffline } from './app-shell.js';
 import { geo, buildPattern, formats, logoOnCrochet } from './pattern.js';
@@ -86,14 +86,15 @@ function build3D(){
  R3.bag=buildBag(st,R3.group);R3.strap=R3.bag.strapTop;
  // the bag's extent, without the soft shadow round its base; and without a long shoulder strap, which the view
  // shows rising from the bag and then going out of the picture, so the bag fills the view
- const measure=()=>{
+ const measure=(shutTop=null)=>{
   const all=new THREE.Box3(),bag=new THREE.Box3();R3.group.updateMatrixWorld(true);
   R3.group.traverse(o=>{if(!o.isMesh||o.userData.nofit)return;const gm=o.geometry;if(!gm.boundingBox)gm.computeBoundingBox();const b=gm.boundingBox.clone().applyMatrix4(o.matrixWorld);all.union(b);if(!o.userData.strap&&!o.userData.onParts)bag.union(b)});
-  const box=all.clone();box.max.y=Math.min(all.max.y,bag.max.y+0.6*(bag.max.y-bag.min.y));
-  return{size:box.getSize(new THREE.Vector3()),cen:box.getCenter(new THREE.Vector3()),whole:all.getSize(new THREE.Vector3()),foot:Math.max(bag.max.x-bag.min.x,bag.max.z-bag.min.z)};
+  const box=all.clone();box.max.y=frameTop(all.max.y,bag.max.y,bag.min.y,shutTop);
+  return{top:box.max.y,size:box.getSize(new THREE.Vector3()),cen:box.getCenter(new THREE.Vector3()),whole:all.getSize(new THREE.Vector3()),foot:Math.max(bag.max.x-bag.min.x,bag.max.z-bag.min.z)};
  };
- // measured closed and open (a lid stands up, handles fall outwards), then set as far open as it is now
- const shut=measure();R3.bag.pose(1);const wide=measure();R3.bag.pose(R3.open);
+ // measured closed and open (a lid stands up, handles fall outwards), then set as far open as it is now; the open
+ // picture takes in no more strap than the closed one did
+ const shut=measure();R3.bag.pose(1);const wide=measure(shut.top);R3.bag.pose(R3.open);
  R3.box=shut;R3.boxOpen=wide;
  // the plinth: a low round stand a little wider than the bag
  const pr=Math.ceil(shut.foot*0.52+4);R3.plinth.scale.set(pr,1.6,pr);R3.plinth.position.y=-0.86;R3.ground.position.y=-1.66; // its top a hair under the bag's base, so the two never flicker where the open bag shows its floor
