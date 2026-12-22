@@ -13,11 +13,11 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { MAT, isCrochet, hasFlap, leatherOf, thickOf } from './data.js';
 import { roundPoly, subPath } from './geometry.js';
-import { geo, frontBase, flapOutline, flapStitch, frontStitch, logoPlace, hasChain } from './pattern.js';
+import { geo, flapOutline, flapStitch, frontStitch, backStitch, springPoint, topPath, sidePath, topAt, logoPlace, hasChain } from './pattern.js';
 import { leatherMaterial, bobbleMaterial, bobbleShadowMaterial, disposeMaterial, withUv2 } from './leather-material.js';
 import { BOBBLE, bobbleSites, bobbleMeshes, placeBobbles } from './bobbles.js';
 import { SHADOW_Y } from './studio.js';
-import { panelGeometry, patchGeometry, gussetGeometry, wallGeometry, beadGeometry, beadCap, bandGeometry, bandFrames, bulge, gussetBow, pathFrame, densify, cmUV, quiltLift, quiltLines, spanAt, swell } from './shapes3d.js';
+import { panelGeometry, patchGeometry, gussetGeometry, wallGeometry, beadGeometry, beadCap, bandGeometry, bandFrames, bulge, gussetBow, pathFrame, pathWalk, densify, splitAt, cmUV, quiltLift, quiltLines, spanAt, swell } from './shapes3d.js';
 
 /* ---------- materials, kept from one build to the next ---------- */
 const MATS = new Map();
@@ -288,15 +288,18 @@ export function buildBag(st, group) {
   };
 
   // how far each panel bows out at (x, y): soft leathers and crochet more, a pouch most; quilting puffs on top of that
-  const poly = g.prof, minWH = Math.min(g.W, H), puffOf = (part) => MAT[typeOf(part)].puff;
+  // A rounded top: dome is true, spring how high the bag's sides run before its top curves in, topY(x) how high the
+  // top edge is at x. On a flap bag the front stops a little under the back, below the strip that bends over the top.
+  const dome = g.topR > 0, poly = g.front.poly, backPoly = g.back.poly, spring = g.front.spring, domeLid = dome && flap, topY = (x) => (dome ? topAt(g.back, x) : H);
+  const minWH = Math.min(g.W, H), puffOf = (part) => MAT[typeOf(part)].puff;
   const frontPuff = pouch ? 0.05 * minWH : puffOf('body') * minWH, backPuff = pouch ? frontPuff : puffOf(backPart) * minWH;
-  const fade = e + 0.6, qDepth = 0.05 * q, qFront = q ? quiltLift(poly, q, qDepth, fade) : null, qBack = isC(backPart) ? null : qFront;
-  const frontB = bulge(poly, frontPuff), backB = bulge(poly, backPuff);
+  const fade = e + 0.6, qDepth = 0.05 * q, qFront = q ? quiltLift(poly, q, qDepth, fade) : null, qBack = isC(backPart) || !q ? null : quiltLift(backPoly, q, qDepth, fade);
+  const frontB = bulge(poly, frontPuff), backB = bulge(backPoly, backPuff);
   const frontZ = (x, y) => D / 2 + frontB(x, y) + (qFront ? qFront(x, y) : 0);
   const backZ = (x, y) => -(D / 2 + backB(x, y) + (qBack ? qBack(x, y) : 0));
   // flap styles: the back + flap piece runs up the back, over a fold onto the top (the lid), over a fold at the
   // front and down over the front, lying on it as far out as the front bows (and over the tops of any quilting)
-  const tF = tk('flap'), yTop = H + 0.75 * tF, gap = 1.5 * tF + (qFront ? qDepth : 0), yF = yTop - gap, r1 = gap, r2 = 0.75 * tF;
+  const tF = tk('flap'), yTop = H + 0.75 * tF, gap = 1.5 * tF + (qFront ? qDepth : 0), yF = domeLid ? yTop : yTop - gap, r1 = gap, r2 = 0.75 * tF;
   const fo = flapOutline(g).map(([x, y]) => [x, y + yF]), qFlap = q && flap && !isC('flap') ? quiltLift(fo, q, qDepth, fade) : null;
   const flapZ = (x, y) => D / 2 + frontB(x, y) + gap + (qFlap ? qFlap(x, y) : 0);
   const R1 = g.W / 2, R2 = g.Wt / 2, rAt = (y) => R1 + ((R2 - R1) * y) / H;
@@ -304,7 +307,14 @@ export function buildBag(st, group) {
   const fine = (n, len) => (q ? Math.ceil(len / 0.4) : n); // quilted panels need a finer grid for their puffs
   // the lid turns about the back fold and the flap about the front fold; other styles have neither
   let lid = group, flapG = group, lidP = null, flapP = null;
-  if (flap) {
+  if (domeLid) {
+    // a rounded top opens in one piece, like a cap: the back creases where its curve springs, and everything above
+    // that (the back's arch, the strip over the top and the flap) tips back together
+    [lidP, lid] = hinge(group, g.back.spring, -D / 2);
+    flapG = lid;
+    poses.push((v) => { lidP.rotation.x = -2.3 * ease((v - 0.14) / 0.86); });
+    room('front', polyRoom(fo));
+  } else if (flap) {
     [lidP, lid] = hinge(group, H, -D / 2 + r2);
     [flapP, flapG] = hinge(lid, yF, D / 2);
     poses.push((v) => { const a = ease((v - 0.14) / 0.86); lidP.rotation.x = -1.95 * a; flapP.rotation.x = -1.2 * a; });
@@ -345,11 +355,16 @@ export function buildBag(st, group) {
     }
   } else {
     const nx = fine(36, g.W), ny = fine(28, H);
-    const frontG = panelGeometry(poly, { z: D / 2, dir: 1, puff: frontPuff, nx, ny, lift: qFront }), backG = panelGeometry(poly, { z: -D / 2, dir: -1, puff: backPuff, nx, ny, lift: qBack });
+    const frontG = panelGeometry(poly, { z: D / 2, dir: 1, puff: frontPuff, nx, ny, lift: qFront });
+    // the back; under a rounded flap its arch moves with the lid, so it is a piece of its own
+    const [backLow, backArch] = domeLid ? splitAt(backPoly, g.back.spring) : [backPoly, null], backOut = (x, y) => -backZ(x, y) - D / 2;
+    const backG = panelGeometry(backLow, { z: -D / 2, dir: -1, nx, ny, lift: backOut });
+    if (backArch) shell(panelGeometry(backArch, { z: -D / 2, dir: -1, nx, ny: fine(16, g.topR), lift: backOut }), backPart, lid, 'back');
     shell(frontG, 'body', group, 'front');
     shell(backG, backPart, group, 'back');
     if (!pouch) { dim(frontG); dim(backG); }
-    const path = densify(poly, 1); // the U from the top left, round the base, to the top right: the seam line
+    // the U from the top left (or where a rounded top springs), round the base, to the top right: the seam line
+    const path = densify(dome ? sidePath(g.front) : poly, 1);
     // a pouch's rolled seam, its ends low domes level with the zip, not balls standing over it
     if (pouch) bead(path.map(([x, y]) => [x, y, 0]), D / 2 + 0.06, leather('body'), false, group, 0.25 * (D / 2 + 0.06));
     else {
@@ -359,7 +374,7 @@ export function buildBag(st, group) {
       dim(gus);
       // the seams: a painted bead where panel and gusset meet, a leather welt, (turned) only a softened corner,
       // or on a crochet panel the round ridge of its joining stitches
-      const Rb = Math.max(g.R, 0.35), seam = roundPoly(frontBase(g), [0, Rb, Rb, 0]);
+      const Rb = Math.max(g.R, 0.35), round = roundPoly(g.front.base, g.front.radii.map((r, i) => (g.front.base[i][1] === 0 ? Math.max(r, Rb) : r))), seam = dome ? subPath(round, springPoint(g.front, -1), springPoint(g.front, 1)) : round;
       for (const [z, part] of [[D / 2, 'body'], [-D / 2, backPart]]) {
         const pts = seam.map(([x, y]) => [x, y, z]);
         if (isC(part)) bead(pts, 0.45 * tk(part), leather(part));
@@ -369,7 +384,7 @@ export function buildBag(st, group) {
       }
       if (st.seamType !== 'turned' && !isC('sides')) {
         // the gusset's two rows of stitching, e in from each seam, ending where the panels' stitching turns
-        const f = pathFrame(path), bow = gussetBow(f, gPuff), rows = path.map((p, i) => i).filter((i) => path[i][1] <= H - e + 1e-6);
+        const f = pathFrame(path), bow = gussetBow(f, gPuff), rows = path.map((p, i) => i).filter((i) => path[i][1] <= spring - e + 1e-6);
         for (const zs of [1, -1]) {
           const tt = zs > 0 ? 1 - e / D : e / D;
           lines.push({
@@ -382,11 +397,68 @@ export function buildBag(st, group) {
     if (st.seamType !== 'turned' || pouch) {
       const fs = frontStitch(g, e);
       if (!isC('body')) onFace(fs, frontZ, 1, true);
-      if (!isC(backPart)) onFace(fs, backZ, -1, true);
+      if (!isC(backPart)) {
+        const bs = backStitch(g, e);
+        if (domeLid) {
+          const [l, r] = [-1, 1].map((sx) => springPoint(g.back, sx, e));
+          onFace(subPath(bs, l, r), backZ, -1);
+          onFace(subPath(bs, r, l), backZ, -1, false, lid);
+        } else onFace(bs, backZ, -1, true);
+      }
     }
-    if (q) for (const seg of quiltLines(frontStitch(g, e), q)) { onFace(seg, frontZ, 1); if (qBack) onFace(seg, backZ, -1); }
+    if (q) for (const seg of quiltLines(frontStitch(g, e), q)) onFace(seg, frontZ, 1);
+    if (qBack) for (const seg of quiltLines(backStitch(g, e), q)) {
+      const [a, b] = seg[0][1] < seg[1][1] ? seg : [seg[1], seg[0]], ys = g.back.spring;
+      if (!domeLid || b[1] <= ys) onFace(seg, backZ, -1);
+      else if (a[1] >= ys) onFace(seg, backZ, -1, false, lid);
+      else { const c = [a[0] + ((b[0] - a[0]) * (ys - a[1])) / (b[1] - a[1]), ys]; onFace([a, c], backZ, -1); onFace([c, b], backZ, -1, false, lid); }
+    }
+    // the cut edge round a rounded top: over the front's curve, back along the end of the gusset, and over the
+    // back's curve, easing round each corner; on a flap bag the back's curve is sewn into the lid, so it stops there
+    const domeRim = () => {
+      const arch = pathWalk([...topPath(g.front)].reverse()), rr = Math.min(0.5, D / 4), n = Math.ceil((arch.len - 2 * rr) / 0.4), S = springPoint(g.front, 1), out = [];
+      const turn = (a, c, b) => { for (let i = 1; i < 5; i++) { const t = i / 5; out.push([0, 1, 2].map((d) => (1 - t) ** 2 * a[d] + 2 * t * (1 - t) * c[d] + t * t * b[d])); } };
+      const over = (z, dir) => { for (let i = 0; i <= n; i++) { const { x, y } = arch.at(rr + ((arch.len - 2 * rr) * i) / n); out.push([dir * x, y, z]); } };
+      const near = arch.at(arch.len - rr), F = D / 2;
+      if (flap) { out.push([-S[0], S[1], -F], [-S[0], S[1], F - rr]); turn([-S[0], S[1], F - rr], [-S[0], S[1], F], [-near.x, near.y, F]); }
+      over(F, 1);
+      turn([near.x, near.y, F], [S[0], S[1], F], [S[0], S[1], F - rr]);
+      out.push([S[0], S[1], F - rr]);
+      if (flap) { out.push([S[0], S[1], -F]); return out; }
+      out.push([S[0], S[1], rr - F]);
+      turn([S[0], S[1], rr - F], [S[0], S[1], -F], [near.x, near.y, -F]);
+      over(-F, -1);
+      turn([-near.x, near.y, -F], [-S[0], S[1], -F], [-S[0], S[1], rr - F]);
+      out.push([-S[0], S[1], rr - F], [-S[0], S[1], F - rr]);
+      turn([-S[0], S[1], F - rr], [-S[0], S[1], F], [-near.x, near.y, F]);
+      return out;
+    };
 
-    if (!flap && !pouch) {
+    if (dome && !pouch) { const [mR, rR] = edgeOf('body'); bead(domeRim(), rR, mR, !flap); }
+    if (domeLid) {
+      // the strip over the top, and the flap, joined along the curve like the bag's other seams
+      const [mE, rE] = isC('flap') ? [leather('flap'), 0.5 * tF] : [edgePaint('flap'), 0.55 * tF], lift = yTop - H, zF = D / 2 + gap;
+      // (the strip runs on a little past the curve, down to the head of the gusset, as its pattern piece does)
+      const past = Math.max(0, g.back.spring - spring - 1.2 * tF), over = densify([springPoint(g.back, 1, 0, past), ...topPath(g.back), springPoint(g.back, -1, 0, past)], 0.5).map(([x, y]) => [x, y + lift]), strip = gussetGeometry(over, D + gap);
+      strip.translate(0, 0, gap / 2);
+      shell(strip, 'flap', lid, 'lid');
+      const dense = !!qFlap, seamR = (isC('flap') ? 0.45 : st.seamType === 'welted' ? 1.6 : st.seamType === 'turned' ? 0.4 : 0.9) * tF, seamM = isC('flap') || st.seamType !== 'edge' ? leather('flap') : mE;
+      shell(panelGeometry(fo, { z: 0, dir: 1, nx: dense ? Math.ceil(g.Wt / 0.4) : 36, ny: dense ? Math.ceil(g.F / 0.4) : 22, lift: flapZ }), 'flap', lid, 'flap');
+      for (const z of [-D / 2, zF]) bead(over.map(([x, y]) => [x, y, z]), seamR, seamM, false, lid);
+      for (const [x, y] of [over[0], over.at(-1)]) bead([[x, y, -D / 2], [x, y, zF]], rE, mE, false, lid);
+      // the flap's own cut edge: down one side, round the bottom and up the other
+      const at = (sx) => { const [x, y] = springPoint(g.back, sx); return [x, y + lift]; };
+      bead(densify(subPath(fo, at(-1), at(1)), 0.5).map(([x, y]) => [x, y, flapZ(x, y) - 0.5 * tF]), rE, mE, false, lid);
+      if (!isC('flap')) {
+        const fl = flapStitch(g, e).map(([x, y]) => [x, y + yF]);
+        if (st.seamType !== 'turned') {
+          onFace(fl, flapZ, 1, true, lid);
+          const f = pathFrame(over);
+          for (const z of [e - D / 2, zF - e]) linesOf(lid).push({ pts: over.map(([x, y], i) => [x + f.out[i][0] * OFF, y + f.out[i][1] * OFF, z]), ns: f.out.map(([x, y]) => [x, y, 0]) });
+        } else onFace(subPath(fl, ...[-1, 1].map((sx) => { const [x, y] = springPoint(g.back, sx, e); return [x, y + lift]; })), flapZ, 1, false, lid);
+        if (qFlap) for (const seg of quiltLines(fl, q)) onFace(seg, flapZ, 1, false, lid);
+      }
+    } else if (dome) { /* an open or zipped top: its edge is done above, or by the zip */ } else if (!flap && !pouch) {
       // the open top's cut edge, all round
       const rr = Math.min(0.5, D / 4), rim = roundPoly([[-W2, -D / 2], [W2, -D / 2], [W2, D / 2], [-W2, D / 2]], [rr, rr, rr, rr]), [mR, rR] = edgeOf('body');
       bead(rim.map(([x, z]) => [x, H, z]), rR, mR, true);
@@ -431,7 +503,9 @@ export function buildBag(st, group) {
     if (pouch) {
       // the zip: a tape along each top edge, a row of teeth on each, and a slider with its pull hanging over the
       // front. Opening it runs the slider to the other end, then parts the top edges like a mouth.
-      const zw = g.Wt - 1.2, A = Math.min(g.Wt * 0.17, 4.2), half = D / 2, N = 40, xs = zw / 2 - 1.4;
+      // It follows the top edge, straight or rounded, zw long about the middle.
+      const edge = pathWalk(dome ? [...topPath(g.front)].reverse() : [[-W2, H], [W2, H]]), on = (s) => edge.at(edge.len / 2 + s);
+      const zw = edge.len - 1.2, A = Math.min(g.Wt * 0.17, 4.2), half = D / 2, N = dome ? 90 : 40, xs = zw / 2 - 1.4;
       const mouth = (x, y) => { const u = Math.max(0, 1 - ((2 * x) / g.Wt) ** 2), v = Math.max(0, (y - 0.3 * H) / (0.7 * H)); return A * Math.pow(u, 0.75) * v * v; };
       mouthOf = mouth;
       const panels = [[frontG, 1], [backG, -1]].map(([gm, s]) => ({ gm, s, p0: Float32Array.from(gm.attributes.position.array) }));
@@ -445,7 +519,8 @@ export function buildBag(st, group) {
         bump.repeat.set(3.2, 1);
         return new THREE.MeshStandardMaterial({ color: lin(HW[st.hwFinish] || HW.gold), metalness: 1, roughness: 0.3, bumpMap: bump, bumpScale: 0.05, side: THREE.DoubleSide });
       });
-      // a strip along the zip between two rows of points, given by rows(x, a) for openness a
+      // a strip along the zip between two rows of points, given by rows(x, a) for openness a, x being how far
+      // along the zip from its middle
       const strips = [];
       const strip = (m, rows) => {
         const gm = new THREE.BufferGeometry(), uv = [], idx = [];
@@ -457,18 +532,22 @@ export function buildBag(st, group) {
         strips.push({ gm, rows });
       };
       for (const s of [1, -1]) {
-        strip(zipTape(), (x, a) => { const o = half + a * mouth(x, H); return [x, H + 0.02, s * o, x, H + 0.07 - 0.1 * a, s * (o - half + 0.05)]; });
-        strip(teeth, (x, a) => { const o = a * mouth(x, H), y = H + 0.13 - 0.1 * a; return [x, y, s * (o + 0.2), x, y, s * (o - 0.02)]; });
+        strip(zipTape(), (l, a) => { const { x, y, nx, ny } = on(l), o = half + a * mouth(x, y), u = 0.02, v = 0.07 - 0.1 * a; return [x + nx * u, y + ny * u, s * o, x + nx * v, y + ny * v, s * (o - half + 0.05)]; });
+        strip(teeth, (l, a) => { const p = on(l), o = a * mouth(p.x, p.y), u = 0.13 - 0.1 * a, x = p.x + p.nx * u, y = p.y + p.ny * u; return [x, y, s * (o + 0.2), x, y, s * (o - 0.02)]; });
       }
-      const sl = new THREE.Group();
-      group.add(sl);
-      add(new RoundedBoxGeometry(1.1, 0.42, 0.75, 2, 0.14), metal, true, sl).position.set(0, H + 0.3, 0);
-      const pull = add(new RoundedBoxGeometry(0.6, 2.2, 0.14, 2, 0.06), metal, true, sl);
-      pull.position.set(0, H - 0.7, half + 0.32);
+      // the slider turns with the zip, and its pull always hangs straight down
+      const sl = new THREE.Group(), hang = new THREE.Group();
+      group.add(sl, hang);
+      add(new RoundedBoxGeometry(1.1, 0.42, 0.75, 2, 0.14), metal, true, sl).position.set(0, 0.3, 0);
+      const pull = add(new RoundedBoxGeometry(0.6, 2.2, 0.14, 2, 0.06), metal, true, hang);
+      pull.position.set(0, -0.7, half + 0.32);
       pull.rotation.x = -0.18;
       poses.push((v) => {
         const a = ease((v - 0.3) / 0.7);
-        sl.position.x = xs - ease(v / 0.5) * (2 * xs - 0.3);
+        const { x, y, nx, ny } = on(xs - ease(v / 0.5) * (2 * xs - 0.3));
+        sl.position.set(x, y, 0);
+        sl.rotation.z = Math.atan2(-nx, ny);
+        hang.position.set(x, y, 0);
         for (const { gm, s, p0 } of panels) {
           const p = gm.attributes.position, arr = p.array;
           for (let i = 0; i < p.count; i++) arr[i * 3 + 2] = p0[i * 3 + 2] + s * a * mouth(p0[i * 3], p0[i * 3 + 1]);
@@ -499,7 +578,7 @@ export function buildBag(st, group) {
     const box4 = (cy, w, h, r) => roundPoly([[-w / 2, cy + h / 2], [-w / 2, cy - h / 2], [w / 2, cy - h / 2], [w / 2, cy + h / 2]], r);
     const sewn = (pts2, lOf, closed = false) => { const d = densify(pts2, 0.4, closed); lines.push({ pts: d.map(([x, y]) => wallAt(x, y, lOf(x, y) + OFF)), ns: d.map(([x, y]) => wallN(x, y)), closed }); };
     // the label: a strip of leather foil-stamped HOOK & CHAIN, stitched under the top edge
-    const lw = Math.min(5, g.Wt * 0.32), lh = lw * 0.34, ly = H - Math.max(1.5, 0.07 * H);
+    const lw = Math.min(5, g.Wt * 0.32), lh = lw * 0.34, ly = (domeLid ? spring : H) - Math.max(1.5, 0.07 * H);
     const lab = [backPart, 'body', 'strap'].map((p) => leatherOf(st, p)).find((L) => !isCrochet(L.t)) || { t: 'vegtan', c: '#d9b48a' };
     const patch = (geom, m) => { add(geom, m, false); dim(geom, true); };
     patch(patchGeometry(box4(ly, lw, lh, [0.2, 0.2, 0.2, 0.2]), (x, y) => wallAt(x, y, 0.09), 6, 2), keep(`leather|${lab.t}|${lab.c}|1`, () => leatherMaterial(lab.t, lab.c)));
@@ -581,21 +660,21 @@ export function buildBag(st, group) {
     // two flat handles, one on the front and one on the back. Each end lies on the panel, where it is stitched
     // down; the arch between them stands on the top edge, and falls outwards when the bag is opened.
     // They lie on the panel's surface; on crochet, on top of its stitches (and clear of its thick top edge).
-    const a = g.Wt * 0.22, off = bandT / 2 + 0.03 + (isC('body') ? 0.45 * tk('body') : 0), zr = D / 2 + off;
+    const a = g.Wt * 0.22, Ht = topY(a), off = bandT / 2 + 0.03 + (isC('body') ? 0.45 * tk('body') : 0), zr = D / 2 + off;
     for (const zs of [1, -1]) {
-      const zOf = zs > 0 ? frontZ : backZ, c = fitLen((h) => smooth([[-a, H - 4], ...arch(a, H, h), [a, H - 4]]), g.L), all = along(c);
-      const lay = (pts) => pts.map(([x, y]) => [x, y, zOf(x, Math.min(y, H)) + zs * off]), ups = (pts) => pts.map(() => [0, 0, zs]);
+      const zOf = zs > 0 ? frontZ : backZ, c = fitLen((h) => smooth([[-a, Ht - 4], ...arch(a, Ht, h), [a, Ht - 4]]), g.L), all = along(c);
+      const lay = (pts) => pts.map(([x, y]) => [x, y, (y < Ht ? zOf(x, y) : zOf(a, Ht)) + zs * off]), ups = (pts) => pts.map(() => [0, 0, zs]);
       // where the curve crosses the top edge, on its way up and on its way down
-      const i0 = all.findIndex((p) => p[1] > H + 0.05), i1 = all.length - 1 - [...all].reverse().findIndex((p) => p[1] > H + 0.05);
-      const below = (pts) => pts.filter((p) => p[1] < H - 0.05);
-      const [hp, hi] = hinge(group, H, zs * zr);
-      for (const x of [-a, a]) room(zs > 0 ? 'front' : 'back', boxRoom(x - sw / 2, x + sw / 2, H - 4, H + 1));
-      for (const tail of [[...below(all.slice(0, i0)), [-a, H]], [[a, H], ...below(all.slice(i1 + 1))]]) {
+      const i0 = all.findIndex((p) => p[1] > Ht + 0.05), i1 = all.length - 1 - [...all].reverse().findIndex((p) => p[1] > Ht + 0.05);
+      const below = (pts) => pts.filter((p) => p[1] < Ht - 0.05);
+      const [hp, hi] = hinge(group, Ht, zs * zr);
+      for (const x of [-a, a]) room(zs > 0 ? 'front' : 'back', boxRoom(x - sw / 2, x + sw / 2, Ht - 4, Ht + 1));
+      for (const tail of [[...below(all.slice(0, i0)), [-a, Ht]], [[a, Ht], ...below(all.slice(i1 + 1))]]) {
         const pts = lay(tail);
         if (chain) chainAlong(pts);
         else band(pts, ups(pts), sw, 'strap');
       }
-      const top = lay([[-a, H], ...all.slice(i0, i1 + 1), [a, H]]);
+      const top = lay([[-a, Ht], ...all.slice(i0, i1 + 1), [a, Ht]]);
       if (chain) chainAlong(top, hi);
       else band(top, ups(top), sw, 'strap', true, hi);
       poses.push((v) => { hp.rotation.x = zs * 2.85 * ease(v); });
@@ -605,18 +684,19 @@ export function buildBag(st, group) {
         const r = add(new THREE.SphereGeometry(0.42, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2), metal);
         r.scale.set(1, 0.4, 1);
         r.rotation.x = (zs * Math.PI) / 2;
-        r.position.set(x, H - 3, zOf(x, H - 3) + zs * (chain ? 0.02 : off + bandT / 2 + 0.01));
+        r.position.set(x, Ht - 3, zOf(x, Ht - 3) + zs * (chain ? 0.02 : off + bandT / 2 + 0.01));
       }
     }
   } else if (g.s === 'crossbody' || bucket) {
     // a flat strap between two D-rings, each held by a tab stitched to the side
-    const outside = (y) => (bucket ? rAt(Math.min(y, H)) : spanAt(poly, Math.min(y, H))[1]);
-    const yb = H + 0.5, hw = sw / 2 + 0.12, xr = outside(H) + bandT + 0.22;
+    // (on a rounded top, at the head of the gusset, where the curve springs)
+    const Hs = dome ? spring : H, outside = (y) => (bucket ? rAt(Math.min(y, H)) : spanAt(poly, Math.min(y, Hs))[1]);
+    const yb = Hs + 0.5, hw = sw / 2 + 0.12, xr = outside(Hs) + bandT + 0.22;
     for (const sx of [1, -1]) {
-      const tab = densify([[H - 3, 0], [yb + 0.15, 0]], 0.4).map(([y]) => [sx * (outside(y) + bandT / 2 + 0.1), y, 0]);
+      const tab = densify([[Hs - 3, 0], [yb + 0.15, 0]], 0.4).map(([y]) => [sx * (outside(y) + bandT / 2 + 0.1), y, 0]);
       const tw = Math.min(sw * 0.9, D > 2 ? D - 0.6 : sw);
       band(tab, tab.map(() => [sx, 0, 0]), tw, 'strap', false);
-      room(bucket ? 'wall' : 'gusset', boxRoom(sx > 0 ? 0 : -Infinity, sx > 0 ? Infinity : 0, H - 3, H + 2, -tw / 2, tw / 2));
+      room(bucket ? 'wall' : 'gusset', boxRoom(sx > 0 ? 0 : -Infinity, sx > 0 ? Infinity : 0, Hs - 3, Hs + 2, -tw / 2, tw / 2));
       // the D-ring: its curve rises from the bar's back end over to its front end, and the bar closes it
       const ring = Array.from({ length: 13 }, (_, i) => { const f = Math.PI - (Math.PI * i) / 12; return [sx * xr, yb + hw * Math.sin(f), hw * Math.cos(f)]; });
       add(beadGeometry(ring, 0.13, true), metal);
@@ -632,7 +712,7 @@ export function buildBag(st, group) {
   } else if (g.s === 'tophandle' || g.s === 'twohandle') {
     // rolled handles on the lid: each end is wrapped round a ring, and each ring is held by a leather loop
     const two = g.s === 'twohandle', tr = Math.max(0.45, sw * (two ? 0.42 : 0.45)), a = g.Wt * (two ? 0.21 : 0.2);
-    const rr = tr + 0.4, yR = yTop + 0.22 + rr, y0 = yR + rr - 0.12;
+    const rr = tr + 0.4, yL = yTop - H + topY(a), tilt = domeLid ? Math.atan2(topY(a - 0.5) - topY(a + 0.5), 1) : 0, yR = yL + 0.22 + rr, y0 = yR + rr - 0.12;
     for (const z of two ? [D / 2 - 1.2, -D / 2 + 1.2] : [0]) {
       const c = fitLen((h) => smooth(arch(a, y0, h), z), g.L);
       add(cmUV(new THREE.TubeGeometry(c, 120, tr, 14, false), c.getLength(), 2 * Math.PI * tr), leather('strap'), true, lid);
@@ -654,7 +734,9 @@ export function buildBag(st, group) {
         add(cmUV(new THREE.SphereGeometry(tr * 1.04, 16, 10), 2 * Math.PI * tr, Math.PI * tr), leather('strap'), true, lid).position.set(x, y0, z);
         add(new THREE.TorusGeometry(rr, 0.13, 10, 32), metal, true, lid).position.set(x, yR, z);
         const depth = two ? 1.5 : Math.min(2.2, D * 0.5), loop = cmUV(new RoundedBoxGeometry(tr * 2.1, 0.5, depth, 2, 0.14), tr * 2.1, depth);
-        loop.translate(x, yTop + 0.27, z);
+        loop.translate(0, 0.27, 0);
+        loop.rotateZ(x < 0 ? tilt : -tilt); // flat on the lid, rounded or not
+        loop.translate(x, yL, z);
         add(loop, leather('strap'), true, lid);
         room('lid', boxRoom(x - rr - 0.15, x + rr + 0.15, -Infinity, Infinity, z - depth / 2, z + depth / 2));
       }
@@ -663,7 +745,7 @@ export function buildBag(st, group) {
 
   /* ---------- the logo ---------- */
   if (st.logo !== 'none') {
-    const pl = logoPlace(st, g), flip = pl.pos === 'back' ? -1 : 1, fin = st.finish, lp = flap && pl.pos === 'flap' ? flapG : group;
+    const pl = logoPlace(st, g), flip = pl.pos === 'back' ? -1 : 1, fin = st.finish, lp = flap && pl.pos === 'flap' ? flapG : domeLid && pl.pos === 'back' && pl.y > g.back.spring ? lid : group;
     const on = flap && (pl.pos === 'flap' || pl.pos === 'back') ? 'flap' : 'body', col = leatherOf(st, on).c;
     // a point on the bag's surface, lifted l off it: (x, y) on a panel, or round the bucket's wall
     const place = bucket
@@ -711,14 +793,14 @@ export function buildBag(st, group) {
   /* ---------- charm, clasp ---------- */
   if (st.charm !== 'none') {
     // hung near the top left of the front; on a flap it goes up with the flap and keeps hanging straight down
-    const grp = new THREE.Group(), y = H - 0.5;
+    const grp = new THREE.Group(), cx = -W2 + 1.2 + 0.3 * g.topR, y = topY(cx) - 0.5;
     if (bucket) { const a = -0.5, r = R2 + 0.6; grp.position.set(Math.sin(a) * r, y, Math.cos(a) * r); grp.rotation.y = a; }
-    else { const x = -W2 + 1.2; grp.position.set(x, y, (flap ? flapZ(x, y) : frontZ(x, y)) + 0.55); }
+    else { const x = cx; grp.position.set(x, y, (flap ? flapZ(x, y) : frontZ(x, y)) + 0.55); }
     flapG.add(grp);
     // it hangs some 8 cm down the piece it is on, and bobbles keep out from under it
     if (bucket) { const gx = grp.position.x, gz = grp.position.z; room('wall', (p) => Math.hypot(p[0] - gx, p[2] - gz) < 1.8 + reach && p[1] > y - 7.6 - reach); }
-    else for (const where of flap ? ['flap', 'front'] : ['front']) room(where, boxRoom(-W2 - 0.5, -W2 + 2.9, y - 7.6, y + 1));
-    if (flap) poses.push(() => { grp.rotation.x = -(lidP.rotation.x + flapP.rotation.x); });
+    else for (const where of flap ? ['flap', 'front'] : ['front']) room(where, boxRoom(cx - 1.7, cx + 1.7, y - 7.6, y + 1));
+    if (flap) poses.push(() => { grp.rotation.x = -(lidP.rotation.x + (flapP ? flapP.rotation.x : 0)); });
     const ring = add(new THREE.TorusGeometry(0.7, 0.12, 10, 28), metal, true, grp);
     ring.rotation.y = Math.PI / 2;
     add(new THREE.CylinderGeometry(0.07, 0.07, 1.6, 8), metal, true, grp).position.y = -1.4;

@@ -63,6 +63,32 @@ export function densify(path, step, closed = false) {
   if (!closed) out.push([...path[n - 1]]);
   return out;
 }
+// Walking along an open path in x and y: its length, and at(s), the point s cm along it with the direction square to
+// it, to the left of the way it runs (up from a path that runs from left to right).
+export function pathWalk(path) {
+  const acc = [0];
+  for (let i = 1; i < path.length; i++) acc.push(acc[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]));
+  return {
+    len: acc.at(-1),
+    at(s) {
+      let i = 1;
+      while (i < path.length - 1 && acc[i] < s) i++;
+      const [ax, ay] = path[i - 1], [bx, by] = path[i], l = acc[i] - acc[i - 1] || 1, t = (s - acc[i - 1]) / l;
+      return { x: ax + (bx - ax) * t, y: ay + (by - ay) * t, nx: (ay - by) / l, ny: (bx - ax) / l };
+    },
+  };
+}
+// A closed outline cut in two at height y: [the part below, the part above].
+export function splitAt(poly, y) {
+  const low = [], high = [];
+  poly.forEach((p, i) => {
+    const q = poly[(i + 1) % poly.length];
+    if (p[1] <= y) low.push(p);
+    if (p[1] >= y) high.push(p);
+    if (p[1] < y !== q[1] < y && p[1] !== y && q[1] !== y) { const c = [p[0] + ((q[0] - p[0]) * (y - p[1])) / (q[1] - p[1]), y]; low.push(c); high.push(c); }
+  });
+  return [low, high];
+}
 function mesh(pos, uv, idx) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));

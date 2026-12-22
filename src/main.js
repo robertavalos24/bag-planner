@@ -143,7 +143,7 @@ function hint(){
  if(h.textContent!==say){h.textContent=say;h.hidden=!say}
 }
 /* ---------- drag handles ---------- */
-const NAMES={W:'Width',H:'Height',D:'Depth',T:'Top taper',R:'Corner radius',F:'Flap',FR:'Flap corners',L:'Strap'};
+const NAMES={W:'Width',H:'Height',D:'Depth',T:'Top taper',R:'Corner radius',TR:'Top corners',F:'Flap',FR:'Flap corners',L:'Strap'};
 function handleDefs(g){
  const V=(x,y,z)=>new THREE.Vector3(x,y,z),hs=[],fz=g.D/2;
  if(g.s==='bucket'){
@@ -153,20 +153,24 @@ function handleDefs(g){
  }else{
   hs.push({k:'W',p:V(g.W/2,0,0),a:V(1,0,0),f:p=>2*p.x});
   hs.push({k:'H',p:V(0,g.H,fz),a:V(0,1,0),f:p=>p.y});
-  hs.push({k:'T',p:V(g.Wt/2,g.H,fz),a:V(1,0,0),f:p=>(1-2*p.x/g.W)*100});
+  // the taper's dot sits where the side ends, below a rounded top; the rounding's dot just outside the middle of the curve
+  const ys=g.back.spring,D2=Math.SQRT1_2,out=2.2;
+  hs.push({k:'T',p:V((g.W+(g.Wt-g.W)*ys/g.H)/2,ys,fz),a:V(1,0,0),f:p=>(1-2*p.x/g.W)*100*g.H/ys});
+  {const cx=g.Wt/2,cy=g.H,bow=Math.SQRT2-1,o=out-g.topR*bow;hs.push({k:'TR',p:V(cx+o*D2,cy+o*D2,fz),a:V(-D2,-D2,0),f:p=>(((cx-p.x)+(cy-p.y))*D2+out)/bow})}
   if(g.s!=='pouch')hs.push({k:'D',p:V(0,0,fz),a:V(0,0,1),f:p=>2*p.z});
   hs.push({k:'R',p:V(g.W/2-g.R,0,fz),a:V(-1,0,0),f:p=>g.W/2-p.x});
   if(hasFlap()){
    // both sit just under the flap's edge, the length handle well to the left, so neither covers the clasp
-   const low=0.5,flat=Math.max(0,g.Wt/2-g.flapR),xF=-Math.max(2.4,Math.min(g.Wt*0.3,flat*0.8));
+   const low=0.5,flat=Math.max(0,g.flapW/2-g.flapR),xF=-Math.max(2.4,Math.min(g.Wt*0.3,flat*0.8));
    hs.push({k:'F',p:V(xF,g.H-g.F-low,fz+0.7),a:V(0,-1,0),f:p=>g.H-low-p.y});
-   hs.push({k:'FR',p:V(g.Wt/2-g.flapR,g.H-g.F-low,fz+0.7),a:V(-1,0,0),f:p=>g.Wt/2-p.x});
+   hs.push({k:'FR',p:V(g.flapW/2-g.flapR,g.H-g.F-low,fz+0.7),a:V(-1,0,0),f:p=>g.flapW/2-p.x});
   }
  }
  if(R3.strap)hs.push({k:'L',p:R3.strap.clone(),a:V(0,1,0),rel:1,f:(p,p0)=>g.L+(p.y-p0.y)*2.2});
  return hs;
 }
-const rangeOf=k=>sliderFor(k,st.style)||{min:0,max:100,st:1};
+// how far the top can round depends on the bag's other sizes, so it stops where the bag's curve does
+const rangeOf=k=>{const s=sliderFor(k,st.style)||{min:0,max:100,st:1};return k==='TR'?{...s,max:Math.max(1,Math.min(s.max,Math.floor(geo(st).topMax/s.st)*s.st))}:s};
 // small white dots ringed in teal, each with an arrow the way it drags; a bigger unseen ball round each takes the touch
 function buildHandles(g){
  disposeTree(R3.hg);
@@ -271,7 +275,7 @@ function sliders(){
   el.dataset.key=st.style;
   el.innerHTML=SL.filter(s=>!s.show||s.show(st.style)).map(s=>`<div class="row"><label class="k" for="sl${s.k}">${s.l}</label><output id="o${s.k}"></output><input type="range" id="sl${s.k}" data-k="${s.k}" data-pct="${s.pct||''}" min="${s.min}" max="${s.max}" step="${s.st}" value="${st[s.k]}">${s.tip?`<span class="tip">${s.tip}</span>`:''}</div>`).join('');
  }
- for(const inp of el.querySelectorAll('input')){const k=inp.dataset.k;if(+inp.value!==st[k])inp.value=st[k];inp.previousElementSibling.textContent=inp.dataset.pct?(st[k]>0?'+':'')+st[k]+'%':fmt(+st[k])}
+ for(const inp of el.querySelectorAll('input')){const k=inp.dataset.k;if(k==='TR')inp.max=Math.max(rangeOf(k).max,st.TR);if(+inp.value!==st[k])inp.value=st[k];inp.previousElementSibling.textContent=inp.dataset.pct?(st[k]>0?'+':'')+st[k]+'%':fmt(k==='TR'?geo(st).topR:+st[k])}
  $('edgeO').textContent=mm(st.edge);$('saO').textContent=st.sa?mm(st.sa):'none';
 }
 // the name card on the view: the style, what it is made of, and its size
