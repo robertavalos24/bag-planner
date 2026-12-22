@@ -3,7 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { floorShade, FLOOR_DEPTH, frameTop, STAND_TOP, SHADOW_Y } from '../src/studio.js';
+import * as THREE from 'three';
+import { floorShade, FLOOR_DEPTH, frameTop, STAND_TOP, SHADOW_Y, sharedLighting, studioEnvironment } from '../src/studio.js';
 
 const mirrored = (deg) => floorShade(FLOOR_DEPTH / Math.tan((deg * Math.PI) / 180));
 
@@ -59,4 +60,62 @@ test('the script and the bag use those heights, not numbers of their own', () =>
   const read = (f) => readFileSync(new URL('../src/' + f, import.meta.url), 'utf8');
   assert.match(read('bag3d.js'), /shadow\.position\.y = SHADOW_Y;/);
   assert.match(read('main.js'), /R3\.plinth\.position\.y=STAND_TOP-0\.8;/);
+});
+
+// The studio's light is a picture the 3D context makes from the room: three quarters of a million points, each
+// blurred from twenty others, several times over. With a graphics card that is nothing; without one it takes over
+// a second. The samples have a 3D context of their own beside the bag's, and made the same picture a second time.
+const lightingTarget = () => {
+  const texture = new THREE.Texture();
+  Object.assign(texture, { format: THREE.RGBEFormat, type: THREE.UnsignedByteType, encoding: THREE.RGBEEncoding, mapping: THREE.CubeUVReflectionMapping, magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter });
+  return { width: 4, height: 2, texture };
+};
+// a 3D context that hands back `fill` for every number of a picture read from it
+const context = (fill, lost = false) => {
+  const log = [], gl = { RGBA: 6408, UNSIGNED_BYTE: 5121, isContextLost: () => lost, readPixels: (x, y, w, h, f, t, px) => { log.push(['read', x, y, w, h, f, t]); px.fill(fill); } };
+  let bound = 'the page';
+  return { log, getContext: () => gl, getRenderTarget: () => bound, setRenderTarget: (t) => { bound = t; log.push(['bind', t]); } };
+};
+test("a second 3D context is handed the first one's lighting, read back as it is, not made again", () => {
+  const made = [], make = (r) => { const t = lightingTarget(); made.push([r, t]); return t; };
+  const lighting = sharedLighting(make), bag = context(7), samples = context(0);
+  const first = lighting(bag);
+  assert.equal(made.length, 1);
+  assert.equal(first, made[0][1].texture, 'the first context has the lighting it made');
+  const copy = lighting(samples);
+  assert.equal(made.length, 1, 'made once');
+  assert.notEqual(copy, first, "a picture of its own: one context cannot use another's");
+  assert.deepEqual([copy.image.width, copy.image.height, copy.image.data.length], [4, 2, 32]);
+  assert.ok(copy.image.data.every((v) => v === 7), 'the same numbers');
+  for (const k of ['format', 'type', 'encoding', 'mapping', 'magFilter', 'minFilter', 'wrapS', 'wrapT']) assert.equal(copy[k], first[k], k + ' as the first has it');
+  assert.equal(copy.flipY, false, 'the rows as they were read');
+  assert.equal(copy.generateMipmaps, false);
+  assert.ok(copy.version > 0, 'marked to be sent to its context');
+  // the first context is left as it was found: bound to the page again
+  assert.deepEqual(bag.log, [['bind', made[0][1]], ['read', 0, 0, 4, 2, 6408, 5121], ['bind', 'the page']]);
+  assert.deepEqual(samples.log, [], 'nothing was asked of the second context');
+});
+test('where the first context is gone, or its lighting reads back empty, the lighting is made anew', () => {
+  for (const [name, bag] of [['lost', context(7, true)], ['empty', context(0)]]) {
+    const made = [], lighting = sharedLighting((r) => { const t = lightingTarget(); made.push(r); return t; }), samples = context(9);
+    lighting(bag);
+    const second = lighting(samples);
+    assert.deepEqual(made, [bag, samples], name);
+    assert.equal(second.image, undefined, name + ': its own lighting, not a copy');
+    if (name === 'lost') assert.deepEqual(bag.log, [], 'a lost context is asked nothing');
+  }
+});
+test('a context that asks again has its lighting made again: only another context gets a copy', () => {
+  const made = [], lighting = sharedLighting((r) => { made.push(r); return lightingTarget(); }), bag = context(7);
+  lighting(bag);
+  lighting(bag);
+  assert.equal(made.length, 2);
+  assert.deepEqual(bag.log, []);
+});
+test('the bag and the samples take their lighting from the one shared studio', () => {
+  assert.equal(typeof studioEnvironment, 'function');
+  const src = (f) => readFileSync(new URL('../src/' + f, import.meta.url), 'utf8');
+  assert.match(src('studio.js'), /export const studioEnvironment = sharedLighting\(/);
+  assert.match(src('main.js'), /scene\.environment=studioEnvironment\(renderer\)/);
+  assert.match(src('leather-view.js'), /scene\.environment = studioEnvironment\(renderer\)/);
 });

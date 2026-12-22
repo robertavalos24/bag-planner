@@ -73,7 +73,7 @@ One-time setup: in the repository's **Settings → Pages → Build and deploymen
 | `index.html`, `src/home.css`, `src/home.js` | The front page. Its pictures are in `src/home/` |
 | `planner.html`, `src/main.js`, `src/style.css` | The planner: the page, the 3D view, the pattern sheet and the controls |
 | `src/bag3d.js` | The 3D bag: panels, seams, the hinged lid and flap, handles and straps, hardware, logo, stitches, and the inside (lining, pocket, label) |
-| `src/studio.js` | The lightbox the bag and the samples are lit in |
+| `src/studio.js` | The lightbox the bag and the samples are lit in: its lighting is made once, for the bag, and the samples are handed a copy |
 | `src/motion.js` | The pace of the 3D picture's moves where frames are slow, in plain numbers, so it is tested on its own |
 | `src/dots.js` | The shape dots: their size, where the corner and width dots stand, and which dot a mouse or a finger catches |
 | `src/shapes3d.js` | The 3D bag's surfaces (bowed panels, gussets, bucket walls, straps, beads and quilting), in plain geometry, so they are tested on their own |

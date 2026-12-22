@@ -27,7 +27,9 @@ export function frameTop(allTop, bagTop, bagBase, shutTop = null) {
   return Math.min(allTop, shutTop === null ? bagTop + 0.6 * (bagTop - bagBase) : Math.max(bagTop, shutTop));
 }
 
-export function studioEnvironment(renderer) {
+// The room as a 3D context lights with it: three.js makes a picture of it (a render target, which the caller keeps),
+// three quarters of a million points, each blurred from twenty others, several times over.
+function lightingOf(renderer) {
   const scene = new THREE.Scene(), box = new THREE.BoxGeometry(1, 1, 1), mats = [];
   const lit = (v, side = THREE.FrontSide) => { const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(v, v * 0.985, v * 0.96), side }); mats.push(m); return m; };
   const panel = (v, w, h, d, x, y, z) => { const m = new THREE.Mesh(box, lit(v)); m.scale.set(w, h, d); m.position.set(x, y, z); scene.add(m); };
@@ -47,10 +49,42 @@ export function studioEnvironment(renderer) {
   panel(2.4, 0.2, 14, 5, 19.6, 5, -2); // a strip on the right
   panel(3, 14, 8, 0.2, 2, 9, -19.6); // the rim, behind
   panel(1.5, 16, 9, 0.2, -3, 10, 19.6); // the fill, in front
-  const pm = new THREE.PMREMGenerator(renderer), tex = pm.fromScene(scene, 0.03).texture;
+  const pm = new THREE.PMREMGenerator(renderer), target = pm.fromScene(scene, 0.03);
   pm.dispose();
   box.dispose();
   floor.dispose();
   for (const m of mats) m.dispose();
-  return tex;
+  return target;
 }
+
+// The lighting picture `target`, which 3D context `renderer` made, as a texture another context can use: the same
+// numbers, read back as they are. Null where they cannot be read: the context is lost, or the picture comes back
+// empty (every point of the room has light, so its fourth number, which scales its brightness, is above nought).
+function copyOfLighting(renderer, target) {
+  const gl = renderer.getContext();
+  if (gl.isContextLost()) return null;
+  const { width, height, texture: t } = target, px = new Uint8Array(width * height * 4), was = renderer.getRenderTarget();
+  renderer.setRenderTarget(target);
+  gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  renderer.setRenderTarget(was);
+  let any = false;
+  for (let i = 3; i < px.length && !any; i += 4) any = px[i] > 0;
+  return any ? new THREE.DataTexture(px, width, height, t.format, t.type, t.mapping, t.wrapS, t.wrapT, t.magFilter, t.minFilter, t.anisotropy, t.encoding) : null;
+}
+
+// Lighting for each 3D context that asks. With a graphics card, making it is nothing; without one it takes over a
+// second, and holds the page for as long. The page has two contexts, the bag's and the samples' (a context cannot
+// use another's pictures), and both are lit by the same room: so the lighting is made for the first to ask, and
+// any other is handed a copy of that picture. `make` makes it: (renderer) => the render target that holds it.
+export function sharedLighting(make) {
+  let first = null;
+  return (renderer) => {
+    const copy = first && first.renderer !== renderer ? copyOfLighting(first.renderer, first.target) : null;
+    if (copy) return copy;
+    const target = make(renderer);
+    if (!first) first = { renderer, target };
+    return target.texture;
+  };
+}
+// The room as an environment map for scene.environment, in 3D context `renderer`
+export const studioEnvironment = sharedLighting(lightingOf);
