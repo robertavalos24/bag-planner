@@ -5,6 +5,7 @@ import { STYLES, STYLE_NAMES, SL, MAT, EDGE, THICK, PITCH, SEAM_TIPS, LNAME, DEF
 import { sanitize } from './design.js';
 import { buildBag, disposeTree, resetLogos } from './bag3d.js';
 import { studioEnvironment, frameTop, STAND_TOP } from './studio.js';
+import { frameTime } from './motion.js';
 import { leatherThumbs, initLeathers, syncLeathers } from './leather-view.js';
 import { setupInstall, keepOffline } from './app-shell.js';
 import { geo, buildPattern, formats, logoOnCrochet } from './pattern.js';
@@ -71,7 +72,7 @@ function init3D(){
   // drawn when they close.
   let then=performance.now();
   const loop=now=>{
-   const dt=Math.min(0.05,(now-then)/1000);then=now;
+   const dt=frameTime(now,then);then=now; // a slow frame counts for its real length, so moves keep their pace (motion.js)
    if(R3.open!==R3.openTo&&R3.bag){
     const d=R3.openTo-R3.open,step=calm()?1:dt/1.15;
     R3.open=Math.abs(d)<=step?R3.openTo:R3.open+Math.sign(d)*step;

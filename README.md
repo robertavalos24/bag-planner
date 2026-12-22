@@ -74,6 +74,7 @@ One-time setup: in the repository's **Settings → Pages → Build and deploymen
 | `planner.html`, `src/main.js`, `src/style.css` | The planner: the page, the 3D view, the pattern sheet and the controls |
 | `src/bag3d.js` | The 3D bag: panels, seams, the hinged lid and flap, handles and straps, hardware, logo, stitches, and the inside (lining, pocket, label) |
 | `src/studio.js` | The lightbox the bag and the samples are lit in |
+| `src/motion.js` | The pace of the 3D picture's moves where frames are slow, in plain numbers, so it is tested on its own |
 | `src/shapes3d.js` | The 3D bag's surfaces (bowed panels, gussets, bucket walls, straps, beads and quilting), in plain geometry, so they are tested on their own |
 | `src/leather-material.js` | One surface, leather or crochet, the same on the bag and on the samples: colour, grain, shine, depth and glaze |
 | `src/app-shell.js` | The Install app button and offline worker registration, shared by both pages |
