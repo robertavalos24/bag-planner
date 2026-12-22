@@ -29,19 +29,19 @@
 
 <main>
 <div id="view">
-<div id="plate"><b id="pName"></b><span id="pMat"></span><span id="dims"></span></div>
-<p id="hint">Drag a dot to reshape. Drag anywhere else to turn the bag.</p>
+<p id="hint">Drag a dot to reshape, or the bag to turn it.</p>
 <div id="vbar" role="toolbar" aria-label="The 3D view">
 <span class="grp"><button data-cam="front">Front</button><button data-cam="side">Side</button><button data-cam="three">3/4</button><button data-cam="top">Top</button></span>
 <button id="openBag" class="open">Open bag</button>
 <button id="vHandles" aria-pressed="true">Reshape</button>
-<span class="grp"><button id="undo" class="ico" disabled aria-label="Undo" title="Undo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button><button id="redo" class="ico" disabled aria-label="Redo" title="Redo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button></span>
+<span class="grp hist" role="group" aria-label="Undo and redo"><button id="undo" data-do="undo" class="ico" disabled aria-label="Undo" title="Undo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button><button id="redo" data-do="redo" class="ico" disabled aria-label="Redo" title="Redo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button></span>
 </div>
 <div id="tip"></div>
 <div id="err">The 3D view could not start in this browser. The pattern below still works.</div>
 </div>
 
 <aside id="ctl">
+<div id="plate"><h2 id="pName"></h2><span class="hist" role="group" aria-label="Undo and redo"><button data-do="undo" class="ico" disabled aria-label="Undo" title="Undo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button><button data-do="redo" class="ico" disabled aria-label="Redo" title="Redo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button></span><span id="pMat"></span><span id="dims"></span></div>
 <div class="tabs" id="tabs" role="tablist" aria-label="Design your bag">
 <button role="tab" id="tab-shape" data-tab="shape" aria-controls="pane-shape" aria-selected="true">Shape</button>
 <button role="tab" id="tab-materials" data-tab="materials" aria-controls="pane-materials" aria-selected="false" tabindex="-1">Materials</button>

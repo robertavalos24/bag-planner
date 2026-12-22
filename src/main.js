@@ -55,14 +55,12 @@ function init3D(){
   const hg=new THREE.Group();scene.add(hg);
   R3={renderer,scene,cam,ctr,group,hg,sun,head,plinth,ground,refit:true,view:'three',open:0,openTo:0,fly:null,clear:1};
   ctr.addEventListener('start',()=>{R3.fly=null}); // taking hold of the view stops a camera move
-  // the toolbar lies over the foot of the picture: the picture is lifted by half the room it takes, so the bag
-  // stands in the middle of what is left above it
-  // The toolbar lies over the foot of the view and, on a narrow screen, the name card lies across its head:
-  // the bag is fitted and centred in the room left between them.
-  const size=()=>{const w=view.clientWidth,h=view.clientHeight;if(!w||!h)return;
-   const under=Math.min(h*0.4,$('vbar').offsetHeight+(w<560?16:26)),over=w<560?Math.min(h*0.2,$('plate').offsetHeight+12):0;R3.clear=1-(under+over)/h;
-   renderer.setSize(w,h,false);cam.aspect=w/h;cam.setViewOffset(w,h,0,Math.round((under-over)/2),w,h)};
-  size();const watch=new ResizeObserver(size);for(const el of [view,$('vbar'),$('plate')])watch.observe(el);
+  // The toolbar lies over the foot of the picture: the picture is lifted by half the room it takes, so the bag
+  // stands in the middle of what is left above it. Nothing else lies over the picture.
+  const size=()=>{const c=renderer.domElement,w=c.clientWidth,h=c.clientHeight;if(!w||!h)return;
+   const under=Math.min(h*0.4,$('vbar').offsetHeight+(w<560?16:26));R3.clear=1-under/h;
+   renderer.setSize(w,h,false);cam.aspect=w/h;cam.setViewOffset(w,h,0,Math.round(under/2),w,h)};
+  size();const watch=new ResizeObserver(size);for(const el of [renderer.domElement,$('vbar')])watch.observe(el);
   // paused while the samples are open over it
   let then=performance.now();
   const loop=now=>{
@@ -135,7 +133,12 @@ function setOpen(on){
  buildHandles(geo(st));openBtn();hint();
 }
 // what a drag does just now, in a line at the top of the view
-function hint(){$('hint').textContent=!R3?'':R3.openTo?'Drag to look around inside. Scroll or pinch to zoom.':R3.showH?'Drag a dot to reshape. Drag anywhere else to turn the bag.':'Drag to turn the bag. Scroll or pinch to zoom.'}
+// What a drag does, said over the foot of the picture. It goes at the first touch of the picture, so it is never
+// in the way of the bag for long, and comes back when what it says changes: the bag opened, or the dots put away.
+function hint(){
+ const h=$('hint'),say=!R3?'':R3.openTo?'Drag to look around inside. Pinch or scroll to zoom.':R3.showH?'Drag a dot to reshape, or the bag to turn it.':'Drag the bag to turn it. Pinch or scroll to zoom.';
+ if(h.textContent!==say){h.textContent=say;h.hidden=!say}
+}
 /* ---------- drag handles ---------- */
 const NAMES={W:'Width',H:'Height',D:'Depth',T:'Top taper',R:'Corner radius',F:'Flap',FR:'Flap corners',L:'Strap'};
 function handleDefs(g){
@@ -445,7 +448,8 @@ let raf=0;
 let dragging=null;
 const hist=[],redo=[];let lastSnap=JSON.stringify(st);
 function commit(){const now=JSON.stringify(st);if(now===lastSnap)return;hist.push(lastSnap);if(hist.length>80)hist.shift();redo.length=0;lastSnap=now;undoBtns()}
-function undoBtns(){$('undo').disabled=!hist.length&&JSON.stringify(st)===lastSnap;$('redo').disabled=!redo.length}
+// undo and redo stand twice in the page, in the toolbar and in a phone's name strip: both pairs are kept alike
+function undoBtns(){const off={undo:!hist.length&&JSON.stringify(st)===lastSnap,redo:!redo.length};for(const b of document.querySelectorAll('[data-do]'))b.disabled=off[b.dataset.do]}
 function restore(snap){const prevStyle=st.style;st=JSON.parse(snap);lastSnap=snap;if(R3&&st.style!==prevStyle)R3.refit=true;update();undoBtns()}
 function undo(){clearTimeout(update.t);commit();if(!hist.length)return;redo.push(lastSnap);restore(hist.pop())}
 function redoStep(){clearTimeout(update.t);commit();if(!redo.length)return;hist.push(lastSnap);restore(redo.pop())}
@@ -563,8 +567,7 @@ $('paper').onchange=e=>{try{localStorage.setItem(STORE_KEY+'-paper',e.target.val
 // redraw the logos once the web fonts have arrived
 document.fonts?.ready?.then(()=>Promise.all(['italic 700 40px "Playfair Display"','40px "Great Vibes"','40px "Bebas Neue"','700 40px Cinzel'].map(f=>document.fonts.load(f).catch(()=>{})))).then(()=>{resetLogos();update()});
 fillSelects();init3D();if(R3)R3.showH=true;hint();update();
-$('undo').onclick=undo;
-$('redo').onclick=redoStep;
+for(const b of document.querySelectorAll('[data-do]'))b.onclick=b.dataset.do==='undo'?undo:redoStep;
 // Ctrl/Cmd+Z undoes and Ctrl/Cmd+Shift+Z (or Ctrl+Y) redoes, except while typing in a text field
 const typing=el=>!!el&&(el.isContentEditable||el.tagName==='TEXTAREA'||(el.tagName==='INPUT'&&!/^(range|checkbox|radio|button|submit|reset|color|file)$/i.test(el.type)));
 addEventListener('keydown',e=>{
@@ -581,6 +584,8 @@ if(R3){
  const aim=e=>{const r=R3.renderer.domElement.getBoundingClientRect();ndc.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(ndc,R3.cam);return r};
  const hit=e=>{aim(e);const hs=R3.hg.children.filter(o=>o.userData.k);return ray.intersectObjects(hs)[0]?.object};
  const showTip=(e,k)=>{const r=view.getBoundingClientRect();tip.style.display='block';tip.style.left=(e.clientX-r.left+16)+'px';tip.style.top=(e.clientY-r.top-38)+'px';tip.textContent=NAMES[k]+' '+(k==='T'?(st.T>0?'+':'')+st.T+'%':fmt(st[k]))};
+ const touched=e=>{if(!e.target.closest('#vbar'))$('hint').hidden=true};
+ view.addEventListener('pointerdown',touched,true);view.addEventListener('wheel',touched,{capture:true,passive:true});
  view.addEventListener('pointerdown',e=>{
   if(e.target.closest('#vbar'))return;
   const o=hit(e);if(!o)return;
