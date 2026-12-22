@@ -5,7 +5,7 @@
 // texture repeats every tileOf(type) cm. Centred grains (an alligator belly) have their middle at uv (0, 0).
 import * as THREE from 'three';
 import { MAT, tileOf } from './data.js';
-import { grainCanvas, normalOf, roughOf, aoOf, crestTone } from './grain.js';
+import { grainCanvas, normalOf, roughOf, aoOf, crestTone, markingsOf, MARKS } from './grain.js';
 import { bobbleShadowTexture } from './bobbles.js';
 
 function tex(canvas, type, srgb) {
@@ -21,6 +21,28 @@ function tex(canvas, type, srgb) {
 // How closely the glaze follows the grain: it lies over big scales and dips between them, but smooths over
 // tiny ones, which then shine together as one surface instead of glittering one by one.
 const FOLLOW = { lizard: 0.15, stingray: 0.35 };
+
+// A python's markings, laid over the dye: one picture for every python material, as it is the same for all dyes.
+// It covers MARKS.tiles repeats of the grain each way, so the material's shader looks it up that much more slowly
+// than its other maps, and multiplies it into the colour (the picture is in screen colours, as the dye's is).
+let marks;
+function withMarkings(m, type) {
+  const picture = markingsOf(type);
+  if (!picture) return;
+  if (!marks) {
+    marks = new THREE.CanvasTexture(picture);
+    marks.wrapS = marks.wrapT = THREE.RepeatWrapping;
+    marks.anisotropy = 8;
+  }
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.markMap = { value: marks };
+    shader.uniforms.markScale = { value: 1 / MARKS.tiles };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\nuniform sampler2D markMap;\nuniform float markScale;')
+      .replace('#include <map_fragment>', '#include <map_fragment>\n\tdiffuseColor.rgb *= sRGBToLinear( texture2D( markMap, vUv * markScale ) ).rgb;');
+  };
+  m.customProgramCacheKey = () => 'markings';
+}
 
 // A new material (with its own textures, which dispose() frees) for leather or crochet type in colour col.
 export function leatherMaterial(type, col, side = THREE.FrontSide) {
@@ -47,6 +69,7 @@ export function leatherMaterial(type, col, side = THREE.FrontSide) {
   }
   // suede's nap, and the soft jersey of T-shirt yarn, catch the light at a low angle, a little paler than the colour
   if (soft) m.sheen = new THREE.Color(col).lerp(new THREE.Color('#ffffff'), L.crochet ? 0.18 : 0.3).convertSRGBToLinear();
+  withMarkings(m, type);
   return m;
 }
 

@@ -103,11 +103,12 @@ function heightCanvas(type,drawn){
  else if(type==='ostrich'){x.fillStyle='#7a7a7a';x.fillRect(0,0,N,N);noise(9000,.07);for(let i=0;i<150;i++){const px=R()*N,py=R()*N;for(const ox of[-N,0,N])for(const oy of[-N,0,N]){const g=x.createRadialGradient(px+ox-2,py+oy-2,0,px+ox,py+oy,11);g.addColorStop(0,'#fff');g.addColorStop(.6,'#bbb');g.addColorStop(.8,'#333');g.addColorStop(1,'rgba(122,122,122,0)');x.fillStyle=g;x.beginPath();x.arc(px+ox,py+oy,12,0,7);x.fill()}}}
  else if(type==='python'){
   // diamond scales about 7 mm across, pointing down the bag: each row tucks under the row above it,
-  // so a scale rises from where it tucks in to its free lower edge, which casts a thin dark gap
+  // so a scale rises from where it tucks in to its free lower edge, which casts a thin dark gap. A scale that
+  // crosses the edge of the repeat is drawn on both sides of it, the same height on each, so no seam shows.
   x.fillStyle='#161616';x.fillRect(0,0,N,N);
   const cols=14,rows=20,sw=N/cols,rh=N/rows;
   for(let r=rows;r>=-1;r--)for(let ci=-1;ci<=cols;ci++){
-   const cx=(ci+(r%2?0.5:0))*sw,cy=r*rh,v=Math.round(200+R()*40),g=x.createLinearGradient(cx,cy-rh*1.1,cx,cy+rh*1.1);
+   const cx=(ci+(r%2?0.5:0))*sw,cy=r*rh,v=Math.round(200+hashM((ci+cols)%cols,(r+rows)%rows,3)*40),g=x.createLinearGradient(cx,cy-rh*1.1,cx,cy+rh*1.1);
    g.addColorStop(0,'#3a3a3a');g.addColorStop(.55,`rgb(${v-40},${v-40},${v-40})`);g.addColorStop(.92,`rgb(${v},${v},${v})`);g.addColorStop(1,'#5a5a5a');
    x.fillStyle=g;x.beginPath();x.moveTo(cx,cy-rh*1.12);x.quadraticCurveTo(cx+sw*0.36,cy-rh*0.42,cx+sw*0.56,cy);x.quadraticCurveTo(cx+sw*0.3,cy+rh*0.7,cx,cy+rh*1.12);x.quadraticCurveTo(cx-sw*0.3,cy+rh*0.7,cx-sw*0.56,cy);x.quadraticCurveTo(cx-sw*0.36,cy-rh*0.42,cx,cy-rh*1.12);x.fill();
    x.strokeStyle='rgba(10,10,10,.85)';x.lineWidth=1.6;x.stroke();
@@ -212,27 +213,58 @@ export const aoOf=type=>derived(type).ao;
 const OVERLAY={box:.15,suede:.45,pebbled:.08,tumbled:.08,croc:.24,ostrich:.3,python:.36,lizard:.24,stingray:.3,gator:.24,rib:.2,single:.2,bobble:.2};
 const CAVITY={pebbled:.06,tumbled:.05,fine:.06,croc:.22,ostrich:.14,python:.3,lizard:.3,stingray:.22,gator:.18,rib:.2,single:.18,bobble:.18};
 // Python's markings follow its scales: each scale is pale or dark as a whole. Dark blotches, darkest round
-// their rims, lie in a net of pale scales about one scale wide. They are multiplied into the dye, so they are
-// bold on a pale skin, tone on tone on a coloured one and all but gone on black.
-function markings(x,N){
- const cols=14,rows=20,sw=N/cols,rh=N/rows,R=rnd(29);
- // the blotches' middles (in repeats of the grain) in staggered rows, each nudged and a little larger or smaller
- const seeds=[];
- for(let j=0;j<3;j++)for(let i=0;i<2;i++)seeds.push([(i+0.25+0.5*(j%2))/2+(R()-.5)*0.1,(j+0.5)/3+(R()-.5)*0.07,0.8+R()*0.4]);
- const hash=(a,b,c)=>{const v=Math.sin(a*127.1+b*311.7+c*74.7)*43758.5453;return v-Math.floor(v)};
- const m=canvas(N),g=m.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,N,N);
+// their rims, lie in a net of pale scales about one scale wide. No two blotches of a skin are alike, so the
+// markings are not part of the grain's own picture, which repeats every 10 cm: they are laid out over
+// MARKS.tiles repeats of the grain each way (40 cm, wider than most bags), on the same scales, as a picture of
+// their own that the material lays over the dye (leather-material.js). Multiplied into the dye, they are bold on
+// a pale skin, tone on tone on a coloured one and all but gone on black.
+export const MARKS={tiles:4,cols:14,rows:20,px:1536}; // cols × rows: the scales in one repeat of the grain
+// the blotches' middles (in repeats of the grain) in staggered rows, each nudged, some a good deal larger than
+// others, and some run together with the one before them into one longer blotch: [x, y, size, blotch]
+let seedsM,tonesM;
+function markSeeds(){
+ if(seedsM)return seedsM;
+ const T=MARKS.tiles,R=rnd(29);seedsM=[];
+ for(let j=0;j<3*T;j++)for(let i=0;i<2*T;i++){
+  const join=i>0&&R()<0.3;
+  seedsM.push([((i+0.25+0.5*(j%2))/2+(R()-.5)*0.3+T)%T,((j+0.5)/3+(R()-.5)*0.2+T)%T,0.55+R()*R()*1.1,join?seedsM[seedsM.length-1][3]:seedsM.length]);
+ }
+ return seedsM;
+}
+const hashM=(a,b,c)=>{const v=Math.sin(a*127.1+b*311.7+c*74.7)*43758.5453;return v-Math.floor(v)};
+// The tone of the scale in column c and row r of that layout (which goes round at its edges, so the markings
+// have no seam): 0 for the pale net, 1 for a blotch's dark rim, 2 for the inside of a blotch.
+export function markTone(c,r){
+ const {tiles:T,cols,rows}=MARKS,W=cols*T,Hh=rows*T,wc=((c%W)+W)%W,wr=((r%Hh)+Hh)%Hh;
+ if(!tonesM){
+  tonesM=new Uint8Array(W*Hh);const seeds=markSeeds();
+  for(let y=0;y<Hh;y++)for(let x=0;x<W;x++){
+   // how deep the scale lies inside its blotch: how much nearer its own blotch's middle is than any other's
+   const u=(x+(y%2?0.5:0))/cols,v=(y+0.45)/rows,dist=([sx,sy,k])=>{let dx=Math.abs(u-sx),dy=Math.abs(v-sy);dx=Math.min(dx,T-dx);dy=Math.min(dy,T-dy);return Math.hypot(dx,dy*1.1)/k};
+   let d1=9,own=-1,d2=9;
+   for(const sd of seeds){const d=dist(sd);if(d<d1){d1=d;own=sd[3]}}
+   for(const sd of seeds)if(sd[3]!==own){const d=dist(sd);if(d<d2)d2=d}
+   const deep=d2-d1+(hashM(x,y,1)-.5)*0.035;
+   tonesM[y*W+x]=deep<0.075?0:deep<0.17?1:2;
+  }
+ }
+ return tonesM[wr*W+wc];
+}
+// the markings as a picture to multiply into the dye: white where they leave it as it is
+let marksC;
+export function markingsOf(type){
+ if(type!=='python')return null;
+ if(marksC)return marksC;
+ const {tiles:T,cols,rows,px:N}=MARKS,W=cols*T,Hh=rows*T,sw=N/W,rh=N/Hh;
+ const m=marksC=canvas(N),g=m.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,N,N);
  // the scales in the order the grain lays them, so each covers the tip of the one below it
- for(let r=rows;r>=-1;r--)for(let ci=-1;ci<=cols;ci++){
-  const cx=(ci+(r%2?0.5:0))*sw,cy=r*rh,wc=(ci+cols)%cols,wr=(r+rows)%rows;
-  // how deep the scale lies inside its blotch: the gap between its nearest two blotch middles
-  const u=(wc+(wr%2?0.5:0))/cols,v=(wr+0.45)/rows;let d1=9,d2=9;
-  for(const [sx,sy,k] of seeds){let dx=Math.abs(u-sx),dy=Math.abs(v-sy);dx=Math.min(dx,1-dx);dy=Math.min(dy,1-dy);const d=Math.hypot(dx,dy*1.1)/k;if(d<d1){d2=d1;d1=d}else if(d<d2)d2=d}
-  const deep=d2-d1+(hash(wc,wr,1)-.5)*0.035,j=hash(wc,wr,2)-.5;
-  const [cr,cg,cb]=deep<0.075?[0.97+j*0.06,0.96+j*0.06,0.94+j*0.06]:deep<0.17?[0.36+j*0.1,0.27+j*0.08,0.2+j*0.06]:[0.62+j*0.12,0.5+j*0.1,0.39+j*0.08];
+ for(let r=Hh;r>=-1;r--)for(let ci=-1;ci<=W;ci++){
+  const cx=(ci+(r%2?0.5:0))*sw,cy=r*rh,tone=markTone(ci,r),j=hashM(((ci%W)+W)%W,((r%Hh)+Hh)%Hh,2)-.5;
+  const [cr,cg,cb]=tone===0?[0.97+j*0.06,0.96+j*0.06,0.94+j*0.06]:tone===1?[0.36+j*0.1,0.27+j*0.08,0.2+j*0.06]:[0.62+j*0.12,0.5+j*0.1,0.39+j*0.08];
   g.fillStyle=`rgb(${Math.round(Math.min(1,cr)*255)},${Math.round(Math.min(1,cg)*255)},${Math.round(Math.min(1,cb)*255)})`;
   g.beginPath();g.moveTo(cx,cy-rh*1.12);g.quadraticCurveTo(cx+sw*0.36,cy-rh*0.42,cx+sw*0.56,cy);g.quadraticCurveTo(cx+sw*0.3,cy+rh*0.7,cx,cy+rh*1.12);g.quadraticCurveTo(cx-sw*0.3,cy+rh*0.7,cx-sw*0.56,cy);g.quadraticCurveTo(cx-sw*0.36,cy-rh*0.42,cx,cy-rh*1.12);g.fill();
  }
- x.globalCompositeOperation='multiply';x.drawImage(m,0,0);x.globalCompositeOperation='source-over';
+ return m;
 }
 // the tone of dye col on the highest points of type's grain, as grainCanvas paints it there: the yarn colour of
 // the bobble stitch's bobbles, which stand on the fabric as shapes of their own (bobbles.js)
@@ -241,7 +273,8 @@ export function crestTone(type,col){
  return '#'+[16,8,0].map(s=>{const c=((n>>s)&255)/255;return Math.round(255*(c+k*((c<.5?2*c:1)-c))).toString(16).padStart(2,'0')}).join('');
 }
 // the leather in colour col, one repeat of its grain; size defaults to the grain's own resolution.
-// drawn: as a flat picture that stands on its own, not as the colour of a 3D surface (see heightOf)
+// drawn: as a flat picture that stands on its own, not as the colour of a 3D surface: with the bobble stitch's
+// bobbles drawn in (see heightOf) and a python's markings laid over the dye (the first repeat's worth of them)
 export function grainCanvas(type,col,size=resOf(type),drawn=false){
  const key=type+col+size+(drawn?'+':'');
  if(aCache.has(key)){const c=aCache.get(key);aCache.delete(key);aCache.set(key,c);return c}
@@ -249,7 +282,7 @@ export function grainCanvas(type,col,size=resOf(type),drawn=false){
  x.fillStyle=col;x.fillRect(0,0,size,size);
  for(let i=0;i<10;i++){const px=R()*size,py=R()*size,r=size*(0.12+R()*0.22),dark=i%2;
   wrap(size,px,py,r,(X,Y)=>{const g=x.createRadialGradient(X,Y,0,X,Y,r);g.addColorStop(0,dark?'rgba(0,0,0,.024)':'rgba(255,255,255,.02)');g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(X-r,Y-r,2*r,2*r)})}
- if(type==='python')markings(x,size);
+ if(drawn&&markingsOf(type)){const m=markingsOf(type),w=m.width/MARKS.tiles;x.globalCompositeOperation='multiply';x.drawImage(m,0,m.height-w,w,w,0,0,size,size);x.globalCompositeOperation='source-over'}
  x.globalCompositeOperation='overlay';x.globalAlpha=OVERLAY[type]??.3;x.drawImage(h,0,0,size,size);
  if(CAVITY[type]){x.globalCompositeOperation='multiply';x.globalAlpha=CAVITY[type];x.drawImage(h,0,0,size,size)}
  x.globalCompositeOperation='source-over';x.globalAlpha=1;

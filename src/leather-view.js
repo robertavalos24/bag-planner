@@ -109,9 +109,10 @@ function paint(canvas, k, col, a, fill) {
   return true;
 }
 
-// the flat grain, cropped to fill a canvas, where WebGL is not available (bobble stitch with its bobbles drawn in)
+// the flat grain, cropped to fill a canvas, where WebGL is not available (bobble stitch with its bobbles drawn in,
+// python with its markings)
 function flat(c, k, col) {
-  const g = grainCanvas(k, col, undefined, k === 'bobble'), N = g.width, s = Math.min(N, (N * c.width) / c.height);
+  const g = grainCanvas(k, col, undefined, k === 'bobble' || k === 'python'), N = g.width, s = Math.min(N, (N * c.width) / c.height);
   c.getContext('2d').drawImage(g, 0, 0, s, (s * c.height) / c.width, 0, 0, c.width, c.height);
 }
 // size a canvas to its place on the page, in device pixels; false while it is not shown
