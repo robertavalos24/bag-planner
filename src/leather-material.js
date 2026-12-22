@@ -18,6 +18,15 @@ function tex(canvas, type, srgb) {
   return t;
 }
 
+// three.js compiles a shader program for each kind of material, and a material's kind is the set of pictures it
+// carries. Each program takes a third of a second to compile where 3D is drawn without a graphics card, the first
+// time a material of its kind is drawn: on the bag, on a swatch or on a sample. So the materials here are of as few
+// kinds as their looks allow. Every leather carries the same set: its hollows, and a glaze that follows the grain
+// and thins in the hollows. One that has no hollows takes this plain white picture for them, which leaves the
+// light as it is; one that has no glaze has a glaze of no strength. Python is a kind of its own for its markings,
+// and the soft ones (suede and yarn, which catch the light in another way) are a third.
+const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+
 // How closely the glaze follows the grain: it lies over big scales and dips between them, but smooths over
 // tiny ones, which then shine together as one surface instead of glittering one by one.
 const FOLLOW = { lizard: 0.15, stingray: 0.35 };
@@ -46,11 +55,12 @@ function withMarkings(m, type) {
 
 // A new material (with its own textures, which disposeMaterial frees) for leather or crochet type in colour col.
 export function leatherMaterial(type, col, side = THREE.FrontSide) {
-  const L = MAT[type], soft = type === 'suede' || !!L.crochet, normal = tex(normalOf(type), type);
+  const L = MAT[type], soft = type === 'suede' || !!L.crochet, normal = tex(normalOf(type), type), ao = aoOf(type), hollows = ao ? tex(ao, type) : WHITE;
   const m = new THREE.MeshPhysicalMaterial({
     map: tex(grainCanvas(type, col), type, true),
     normalMap: normal,
     roughnessMap: tex(roughOf(type), type),
+    aoMap: hollows,
     roughness: 1,
     metalness: 0,
     clearcoat: L.clear,
@@ -58,14 +68,12 @@ export function leatherMaterial(type, col, side = THREE.FrontSide) {
     envMapIntensity: soft ? 0.85 : 1,
     side,
   });
-  const ao = aoOf(type), hollows = ao && tex(ao, type);
-  if (hollows) m.aoMap = hollows;
-  if (L.clear) {
+  if (!soft) {
     const f = FOLLOW[type] ?? 0.6;
     m.clearcoatNormalMap = normal;
     m.clearcoatNormalScale = new THREE.Vector2(f, f);
     // the glaze shines on the tops of the grain, not down in the gaps between scales
-    if (hollows) m.clearcoatMap = hollows;
+    m.clearcoatMap = hollows;
   }
   // suede's nap, and the soft jersey of T-shirt yarn, catch the light at a low angle, a little paler than the colour
   if (soft) m.sheen = new THREE.Color(col).lerp(new THREE.Color('#ffffff'), L.crochet ? 0.18 : 0.3).convertSRGBToLinear();
@@ -101,5 +109,5 @@ export function withUv2(root) {
 // change of colour or size: a quarter of a second each where 3D is drawn without a graphics card. Kept, the
 // programs number a few dozen at most, one for each kind of material, whatever the colours.
 export function disposeMaterial(m) {
-  for (const k of new Set(TEX_KEYS.map((k) => m[k]).filter(Boolean))) k.dispose();
+  for (const t of new Set(TEX_KEYS.map((k) => m[k]))) if (t && t !== WHITE) t.dispose();
 }
