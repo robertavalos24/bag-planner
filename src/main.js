@@ -16,6 +16,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /* ---------- the design ---------- */
+// the app's first name, kept: a new key would lose the designs already saved in people's browsers
 const STORE_KEY='hc-bag-planner';
 // a new bag: the default design with a twist lock on its flap, as most flap bags have
 const START={...DEFAULTS,clasp:'turnlock'};
@@ -236,7 +237,7 @@ function sheetSVG(P,print,raw){
  let out='';
  if(print){
   const cut=P.some(p=>!p.crochet),worked=P.some(p=>p.crochet);
-  out+=`<text x="0" y="10" font-size="9" font-weight="700">Hook &amp; Chain bag pattern · ${esc(STYLE_NAMES[st.style])}, ${esc(fmt(st.W))} wide</text><text x="0" y="20" font-size="4.5">Print at 100% scale (no "fit to page"). Check the square below measures 50 mm.${cut?` Solid line: cut. Teal dashed: stitch line. Ticks: holes, about ${st.pitch} mm apart, spaced evenly between corners.`:''}${worked?' Dotted outline: crochet to this size, do not cut.':''} Make the number of copies shown on each piece.</text><rect x="0" y="30" width="50" height="50" fill="none" stroke="#000" stroke-width="0.4"/><text x="25" y="57" font-size="5" text-anchor="middle">50 mm</text>`;
+  out+=`<text x="0" y="10" font-size="9" font-weight="700">Stitch Draft bag pattern · ${esc(STYLE_NAMES[st.style])}, ${esc(fmt(st.W))} wide</text><text x="0" y="20" font-size="4.5">Print at 100% scale (no "fit to page"). Check the square below measures 50 mm.${cut?` Solid line: cut. Teal dashed: stitch line. Ticks: holes, about ${st.pitch} mm apart, spaced evenly between corners.`:''}${worked?' Dotted outline: crochet to this size, do not cut.':''} Make the number of copies shown on each piece.</text><rect x="0" y="30" width="50" height="50" fill="none" stroke="#000" stroke-width="0.4"/><text x="25" y="57" font-size="5" text-anchor="middle">50 mm</text>`;
  }
  let qid=0;
  for(const o of pieces){
@@ -426,7 +427,7 @@ function renderPattern(){
  <h3>${worked?cut?'Cut and crochet list':'Crochet list':'Cut list'}</h3><ul class="seams">${r.P.map(p=>`<li><span>${p.mat?`<i class="dot" style="background:${p.leather.c}"></i>`:''}${esc(p.name)}<br><span class="tip">${p.mat?esc(p.mat)+'; ':''}${esc(p.dims)}${p.note?'; '+esc(p.note):''}</span></span><b>× ${p.count}</b></li>`).join('')}</ul></div></div>`;
  $('dlDxf').hidden=!cut&&!linPieces;
 }
-const fileBase=()=>`hook-and-chain-${st.style}-${Math.round(st.W)}cm`;
+const fileBase=()=>`stitch-draft-${st.style}-${Math.round(st.W)}cm`;
 // the pattern is drawn on the first frame; until then there is nothing to save
 const ready=()=>{if(!last)toast('The pattern is still being drawn. Try again in a moment.');return !!last};
 function downloadSVG(){if(!ready())return;downloadBlob(fileBase()+'-pattern.svg',sheetSVG(last.P,true),'image/svg+xml');toast('Pattern saved. Print it at 100% scale.')}
@@ -443,7 +444,7 @@ async function copySVG(){
 
 /* ---------- design files ---------- */
 function saveDesign(){
- const data=JSON.stringify({app:'hook-and-chain-bag-planner',version:1,savedAt:new Date().toISOString(),design:st},null,2);
+ const data=JSON.stringify({app:'stitch-draft',version:1,savedAt:new Date().toISOString(),design:st},null,2);
  downloadBlob(fileBase()+'.json',data,'application/json');toast('Design saved. Open it again with Open.');
 }
 // swap in a whole new design as one undo step
@@ -457,9 +458,9 @@ function openDesign(file){
  reader.onload=()=>{
   try{
    const parsed=JSON.parse(reader.result),design=parsed&&parsed.design;
-   if(!design||!STYLES[design.style])throw new Error('not a bag planner design');
+   if(!design||!STYLES[design.style])throw new Error('not a Stitch Draft design');
    replaceDesign(design);toast('Opened '+file.name+'. Undo brings your last design back.',4000);
-  }catch(e){toast('That file is not a bag planner design.')}
+  }catch(e){toast('That file is not a Stitch Draft design.')}
  };
  reader.onerror=()=>toast('Could not read that file.');
  reader.readAsText(file);
