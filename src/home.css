@@ -20,8 +20,9 @@ ul{list-style:none;margin:0;padding:0}
 
 /* ---------- top bar ---------- */
 .top{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:18px;padding:9px var(--pad);background:rgba(250,248,245,.93);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
-.brand{flex:none}
+.brand{flex:none;display:flex;align-items:center;gap:14px;color:var(--soft);text-decoration:none}
 .brand img{height:42px;width:auto}
+.brand span{padding-left:14px;border-left:1px solid var(--line);font:italic 400 21px/1 var(--serif);white-space:nowrap}
 .top nav{display:flex;gap:2px;margin-left:auto;font-size:14.5px;font-weight:600}
 .top nav a{padding:8px 12px;border-radius:999px;text-decoration:none;color:var(--soft)}
 .top nav a:hover{color:var(--ink);background:var(--linen)}
@@ -133,7 +134,11 @@ ul{list-style:none;margin:0;padding:0}
 }
 @media(max-width:640px){
  body{font-size:15.5px}
- .brand img{height:34px}
+ .top{gap:10px}
+ .top .btn{padding:9px 12px;font-size:10.5px;letter-spacing:.08em;white-space:nowrap}
+ .brand{gap:9px}
+ .brand img{height:28px}
+ .brand span{padding-left:9px;font-size:17px}
  .looks,.samples,.looks.three,.samples.three{grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 12px}
  /* an odd number in two columns: the first one takes the full width */
  .looks.three li:first-child,.samples.three li:first-child,.shapes li:first-child{grid-column:1/-1}
@@ -148,3 +153,5 @@ ul{list-style:none;margin:0;padding:0}
  .actions .btn{flex:1 1 auto}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+/* on the narrowest phones the name stands alone, so the header keeps to one row */
+@media(max-width:360px){.top .brand img{display:none}.brand span{padding-left:0;border:0}}
