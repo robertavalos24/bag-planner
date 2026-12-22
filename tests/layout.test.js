@@ -107,3 +107,16 @@ test('a message shows at the head of the picture, clear of the toolbar at its fo
   const from = css.indexOf('@media(max-width:900px){'), narrow = css.slice(from, css.indexOf('\n@media', from));
   assert.match(narrow, /#toast\{position:fixed;top:calc\(var\(--hdr,\d+px\) \+ \d+px\)\}/);
 });
+
+// Beside the panel the picture is at its narrowest just over 900px, where the toolbar's eight buttons ran to a
+// second row.
+test('on the narrowest two-column screens the toolbar’s buttons stand closer, to keep to one row', () => {
+  const open = '@media(min-width:901px) and (max-width:960px){', from = css.indexOf(open);
+  assert.ok(from > 0, 'there are rules for 901 to 960px');
+  const band = css.slice(from, css.indexOf('}}', from));
+  const inline = (sel) => +css.match(new RegExp(`\\n${sel}\\{[^}]*padding(?:-inline)?:(?:\\d+px )?(\\d+)px`))[1];
+  const tight = (sel) => +band.match(new RegExp(`${sel}\\{[^}]*padding-inline:(\\d+)px`))[1];
+  assert.ok(tight('#vbar button') <= inline('#vbar button') - 4, 'the buttons give up at least 4px a side');
+  assert.ok(tight('#vbar button\\.open') < inline('#vbar button\\.open'));
+  assert.match(band, /#vbar\{[^}]*gap:2px/);
+});

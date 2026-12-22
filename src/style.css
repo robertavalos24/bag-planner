@@ -186,6 +186,8 @@ section.pat{padding:44px 20px 56px}
 @media(min-width:901px){.bar .in,main{max-width:1680px}
 main{grid-template-columns:minmax(0,1fr) clamp(380px,31vw,480px);height:max(560px,calc(100vh - var(--hdr,0px)));height:max(560px,calc(100dvh - var(--hdr,0px)))}
 #view{min-height:0}aside{max-height:none}}
+/* the narrowest two-column screens: the toolbar's buttons stand closer, so it keeps to one row there too */
+@media(min-width:901px) and (max-width:960px){#vbar{left:8px;right:8px;gap:2px}#vbar button{padding-inline:9px}#vbar button.open{padding-inline:13px}#vbar .ico{width:34px}}
 @media(max-width:900px){main{grid-template-columns:1fr}#view{min-height:440px;height:66vh}aside{max-height:none;overflow:visible;border-left:0;border-top:1px solid var(--line)}.cols{grid-template-columns:1fr}
 .tabs{top:0}
 /* the page scrolls here, and the picture with it: the message stays in the window, under the header */
