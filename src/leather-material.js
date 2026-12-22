@@ -44,7 +44,7 @@ function withMarkings(m, type) {
   m.customProgramCacheKey = () => 'markings';
 }
 
-// A new material (with its own textures, which dispose() frees) for leather or crochet type in colour col.
+// A new material (with its own textures, which disposeMaterial frees) for leather or crochet type in colour col.
 export function leatherMaterial(type, col, side = THREE.FrontSide) {
   const L = MAT[type], soft = type === 'suede' || !!L.crochet, normal = tex(normalOf(type), type);
   const m = new THREE.MeshPhysicalMaterial({
@@ -95,8 +95,11 @@ export function withUv2(root) {
     if (g && g.attributes.uv && !g.attributes.uv2) g.setAttribute('uv2', g.attributes.uv);
   });
 }
-// free a material and every texture it holds
+// Let a material go: free every texture it holds. Its compiled shader program stays with the renderer, which
+// shares one among the materials of a kind and would throw it away with the last of them (material.dispose() tells
+// it to). The next bag is made of new materials of the same kinds, so that program would be compiled again at every
+// change of colour or size: a quarter of a second each where 3D is drawn without a graphics card. Kept, the
+// programs number a few dozen at most, one for each kind of material, whatever the colours.
 export function disposeMaterial(m) {
   for (const k of new Set(TEX_KEYS.map((k) => m[k]).filter(Boolean))) k.dispose();
-  m.dispose();
 }

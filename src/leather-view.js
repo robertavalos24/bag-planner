@@ -97,9 +97,8 @@ function paint(canvas, k, col, a, fill) {
   s.mesh.material = sampleMat(k, col);
   s.bobbles.visible = k === 'bobble';
   if (s.bobbles.visible && s.bobCol !== col) {
-    const domes = s.bobbles.children[0];
-    domes.material.dispose();
-    domes.material = bobbleMaterial((s.bobCol = col));
+    // the old yarn holds no texture, so there is nothing to free (see disposeMaterial)
+    s.bobbles.children[0].material = bobbleMaterial((s.bobCol = col));
   }
   s.key.position.set(a * 9, 5, 7);
   s.renderer.render(s.scene, cam);
