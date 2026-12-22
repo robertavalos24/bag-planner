@@ -21,7 +21,7 @@ function offlineFiles() {
       const sw = join(dir, 'sw.js');
       let filled = 0;
       const out = readFileSync(sw, 'utf8')
-        .replace("const CACHE = 'bag-planner-dev';", () => (filled++, `const CACHE = 'bag-planner-${hash.digest('hex').slice(0, 12)}';`))
+        .replace("const CACHE = 'stitch-draft-dev';", () => (filled++, `const CACHE = 'stitch-draft-${hash.digest('hex').slice(0, 12)}';`))
         .replace('const FILES = [];', () => (filled++, `const FILES = ${JSON.stringify(files)};`));
       // stop the build rather than ship a worker that keeps the wrong files
       if (filled !== 2 || !files.length) throw new Error('offline-files: could not fill in the file list and cache name in sw.js');

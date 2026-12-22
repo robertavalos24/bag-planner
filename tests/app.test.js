@@ -123,6 +123,6 @@ test('the offline worker keeps both pages', () => {
 
 test('the offline worker has the lines the build fills in', () => {
   const sw = readFileSync(pub('sw.js'), 'utf8');
-  assert.equal(sw.split("const CACHE = 'bag-planner-dev';").length, 2);
+  assert.equal(sw.split("const CACHE = 'stitch-draft-dev';").length, 2);
   assert.equal(sw.split('const FILES = [];').length, 2);
 });

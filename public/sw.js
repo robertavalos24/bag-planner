@@ -2,7 +2,7 @@
 // Paths are relative to this file, so the app works from any folder.
 // The build fills in CACHE and FILES (see vite.config.js): every version keeps all of its files from the
 // first visit in a cache of its own, and the old version's cache is cleared once the new one takes over.
-const CACHE = 'bag-planner-dev';
+const CACHE = 'stitch-draft-dev';
 const FILES = [];
 const HOME = new URL('./', self.location).href;
 const PLANNER = new URL('./planner.html', self.location).href;
