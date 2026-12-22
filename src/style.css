@@ -30,8 +30,9 @@ main{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);border-bot
 /* a lightbox: bright behind the bag, falling off to linen at the corners */
 #view{position:relative;min-height:520px;background:radial-gradient(ellipse at 50% 40%,#fff 0%,#f8f5ef 55%,#ebe5da 100%);overflow:hidden}
 #view canvas{display:block;width:100%;height:100%;position:absolute;inset:0;touch-action:none}
-/* what a drag does, said over the foot of the picture until the picture is first touched (main.js) */
+/* what a drag does, said over the foot of the picture for a few seconds or until it is first touched (hint.js) */
 #hint{position:absolute;left:50%;bottom:78px;transform:translateX(-50%);z-index:2;margin:0;width:max-content;max-width:calc(100% - 28px);padding:6px 14px;border-radius:999px;background:rgba(28,25,23,.78);color:#fff;font-size:12.5px;line-height:1.4;text-align:center;pointer-events:none}
+#hint.going{opacity:0;transition:opacity .6s}
 /* the toolbar: one white pill under the bag */
 #vbar{position:absolute;left:12px;right:12px;bottom:18px;width:fit-content;margin-inline:auto;z-index:2;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px;padding:5px;border:1px solid var(--line);border-radius:26px;background:rgba(255,255,255,.92);box-shadow:0 14px 34px -16px rgba(28,25,23,.35);backdrop-filter:blur(8px)}
 #vbar .grp{display:flex;gap:2px}

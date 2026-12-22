@@ -35,16 +35,18 @@ test('the bag’s name, materials and size head the panel, outside the picture',
     assert.ok(!view.includes(`id="${id}"`), id + ' is not over the picture');
   }
   assert.match(plate, /<h2 id="pName">/, 'the name is a heading under the page’s own');
-  // over the picture: only the toolbar, the hint that goes at the first touch, a dragged dot’s value, the message
+  // over the picture: only the toolbar, the hint that goes by itself or at the first touch, a dragged dot’s value, the message
   // shown when the 3D view cannot start, and a message that shows for a few seconds (an idea chosen, a file saved)
   assert.deepEqual([...view.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]).filter((id) => !['undo', 'redo', 'openBag', 'vHandles'].includes(id)), ['hint', 'vbar', 'tip', 'err', 'toast']);
   assert.doesNotMatch(css, /#plate\{[^}]*position:absolute/, 'the name card takes its own room');
 });
 
-test('the hint over the picture goes at the first touch and comes back when what it says changes', () => {
-  assert.match(js, /const touched=e=>\{if\(!e\.target\.closest\('#vbar'\)\)\$\('hint'\)\.hidden=true\}/);
+test('the hint over the picture goes at the first touch or by itself, and comes back when what it says changes', () => {
+  assert.match(js, /const hinted=fadingHint\(\$\('hint'\)\);/, 'how long it stays is counted in hint.js');
+  assert.match(js, /const touched=e=>\{if\(!e\.target\.closest\('#vbar'\)\)hinted\.hide\(\)\}/);
   assert.match(js, /view\.addEventListener\('pointerdown',touched,true\);view\.addEventListener\('wheel',touched,/);
-  assert.match(js, /if\(h\.textContent!==say\)\{h\.textContent=say;h\.hidden=!say\}/);
+  assert.match(js, /function hint\(\)\{\s*hinted\.say\(!R3\?''/);
+  assert.match(js, /if\(!R3\.paused\)hinted\.tick\(dt\);/, 'counted in the view’s own frames, and not while the samples are open over it');
   // the page carries the first hint itself, so it shows before the script has run
   assert.match(html, /<p id="hint">Drag a dot to reshape, or the bag to turn it\.<\/p>/);
   assert.ok(js.includes("'Drag a dot to reshape, or the bag to turn it.'"), 'and the script says the same, so it does not flash');

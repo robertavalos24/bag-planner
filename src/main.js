@@ -8,6 +8,7 @@ import { studioEnvironment, frameTop, STAND_TOP } from './studio.js';
 import { frameTime, easeShare } from './motion.js';
 import { FINGER, CATCH, dotRad, topDotOut, nearestDot, cornerDot, sideDotY } from './dots.js';
 import { leatherThumbs, initLeathers, syncLeathers } from './leather-view.js';
+import { fadingHint } from './hint.js';
 import { setupInstall, keepOffline } from './app-shell.js';
 import { geo, buildPattern, formats, logoOnCrochet } from './pattern.js';
 
@@ -90,6 +91,7 @@ function init3D(){
    if(R3.fly){const f=R3.fly;f.u=Math.min(1,f.u+(calm()?1:dt/0.9));const k=smooth(f.u);
     cam.position.lerpVectors(f.p0,f.p1,k);ctr.target.lerpVectors(f.t0,f.t1,k);redraw();if(f.u>=1)R3.fly=null}
    ctr.dampingFactor=easeShare(dt);ctr.update(); // a turn by hand eases to rest in the same time whatever the pace of the frames
+   if(!R3.paused)hinted.tick(dt); // the hint fades by itself after a few seconds of being seen (hint.js)
    if(R3.stale&&!R3.paused)draw();requestAnimationFrame(loop)};
   requestAnimationFrame(loop);
  }catch(e){console.error(e);$('err').style.display='grid';R3=null}
@@ -156,11 +158,12 @@ function setOpen(on){
  camTo(on?'inside':R3.view);
  buildHandles(geo(st));openBtn();reshapeBtn();hint();
 }
-// What a drag does, said over the foot of the picture. It goes at the first touch of the picture, so it is never
-// in the way of the bag for long, and comes back when what it says changes: the bag opened, or the dots put away.
+// What a drag does, said over the foot of the picture. It goes at the first touch of the picture, or by itself after a
+// few seconds, so it is never in the way of the bag for long, and comes back when what it says changes: the bag opened,
+// or the dots put away.
+const hinted=fadingHint($('hint'));
 function hint(){
- const h=$('hint'),say=!R3?'':R3.openTo?'Drag to look around inside. Pinch or scroll to zoom.':R3.showH?'Drag a dot to reshape, or the bag to turn it.':'Drag the bag to turn it. Pinch or scroll to zoom.';
- if(h.textContent!==say){h.textContent=say;h.hidden=!say}
+ hinted.say(!R3?'':R3.openTo?'Drag to look around inside. Pinch or scroll to zoom.':R3.showH?'Drag a dot to reshape, or the bag to turn it.':'Drag the bag to turn it. Pinch or scroll to zoom.');
 }
 /* ---------- drag handles ---------- */
 const NAMES={W:'Width',H:'Height',D:'Depth',T:'Top taper',R:'Corner radius',TR:'Top corners',F:'Flap',FR:'Flap corners',L:'Strap'};
@@ -617,7 +620,7 @@ if(R3){
   const at=hs.map(o=>{const [x,y]=onScreen(o.position.clone(),r),[x1,y1]=onScreen(o.position.clone().addScaledVector(side,o.geometry.parameters.radius),r);return{x,y,r:Math.hypot(x1-x,y1-y)}});
   return hs[nearestDot(at,e.clientX-r.left,e.clientY-r.top,e.pointerType==='mouse'?0:FINGER)]};
  const showTip=(e,k)=>{const r=view.getBoundingClientRect();tip.style.display='block';tip.style.left=(e.clientX-r.left+16)+'px';tip.style.top=(e.clientY-r.top-38)+'px';tip.textContent=NAMES[k]+' '+(k==='T'?(st.T>0?'+':'')+st.T+'%':fmt(st[k]))};
- const touched=e=>{if(!e.target.closest('#vbar'))$('hint').hidden=true};
+ const touched=e=>{if(!e.target.closest('#vbar'))hinted.hide()};
  view.addEventListener('pointerdown',touched,true);view.addEventListener('wheel',touched,{capture:true,passive:true});
  view.addEventListener('pointerdown',e=>{
   if(e.target.closest('#vbar'))return;
