@@ -86,5 +86,6 @@ One-time setup: in the repository's **Settings → Pages → Build and deploymen
 ## Notes
 
 - three.js is pinned to 0.128 to keep the look of the original prototype. Newer releases change colour management and light intensities, so upgrading means retuning the lighting.
+- The 3D picture is drawn when something in it changes (a new bag, the view turned, the bag opening or shutting, the shape dots, a new size), not on every frame: a bag standing still uses no graphics power, and the page stays quick where 3D is drawn without a graphics card. Code that changes the scene asks for a frame with `redraw()` in `src/main.js`; a change that never asks would not show until the next one that does.
 - Swatch first: print the 50 mm check square at 100% scale, punch a test piece and crochet a 10 cm square before cutting good hide.
 - The crochet figures (each stitch's gauge and the yarn it takes, and 120 m to a cone) are in `src/data.js` (`CR`, `CONE_M`). They are sensible starting points for a medium T-shirt yarn, not measurements of one particular yarn: change them there to match yours.

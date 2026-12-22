@@ -53,37 +53,44 @@ function init3D(){
   const ctr=new THREE.OrbitControls(cam,renderer.domElement);ctr.enableDamping=true;ctr.maxPolarAngle=Math.PI*0.5;ctr.minDistance=20;ctr.maxDistance=500;
   const group=new THREE.Group();scene.add(group);
   const hg=new THREE.Group();scene.add(hg);
-  R3={renderer,scene,cam,ctr,group,hg,sun,head,plinth,ground,refit:true,view:'three',open:0,openTo:0,fly:null,clear:1};
+  R3={renderer,scene,cam,ctr,group,hg,sun,head,plinth,ground,refit:true,view:'three',open:0,openTo:0,fly:null,clear:1,stale:false}; // stale: the picture is to be drawn again (redraw); first when there is a bag
   ctr.addEventListener('start',()=>{R3.fly=null}); // taking hold of the view stops a camera move
+  ctr.addEventListener('change',redraw); // the view turned by hand, or easing to rest after it
+  renderer.domElement.addEventListener('webglcontextrestored',redraw); // the graphics card given back to the page
+  const draw=()=>{R3.stale=false;renderer.render(scene,cam)};
   // The toolbar lies over the foot of the picture: the picture is lifted by half the room it takes, so the bag
   // stands in the middle of what is left above it. Nothing else lies over the picture.
   const size=()=>{const c=renderer.domElement,w=c.clientWidth,h=c.clientHeight;if(!w||!h)return;
    const under=Math.min(h*0.4,$('vbar').offsetHeight+(w<560?16:26));R3.clear=1-under/h;
-   renderer.setSize(w,h,false);cam.aspect=w/h;cam.setViewOffset(w,h,0,Math.round(under/2),w,h)};
+   renderer.setSize(w,h,false);cam.aspect=w/h;cam.setViewOffset(w,h,0,Math.round(under/2),w,h);if(R3.bag)redraw()}; // a new size wipes the picture
   size();const watch=new ResizeObserver(size);for(const el of [renderer.domElement,$('vbar')])watch.observe(el);
-  // paused while the samples are open over it
+  // The picture is drawn when something in it has changed (redraw() asks for a frame), not on every frame: a bag
+  // standing still costs nothing. Nor is it drawn while the samples are open over it; what changed meanwhile is
+  // drawn when they close.
   let then=performance.now();
   const loop=now=>{
    const dt=Math.min(0.05,(now-then)/1000);then=now;
    if(R3.open!==R3.openTo&&R3.bag){
     const d=R3.openTo-R3.open,step=calm()?1:dt/1.15;
     R3.open=Math.abs(d)<=step?R3.openTo:R3.open+Math.sign(d)*step;
-    R3.bag.pose(R3.open);head.intensity=0.5*R3.open;
+    R3.bag.pose(R3.open);head.intensity=0.5*R3.open;redraw();
     if(!R3.open)buildHandles(geo(st)); // shut again: the shape dots come back
    }
    if(R3.fly){const f=R3.fly;f.u=Math.min(1,f.u+(calm()?1:dt/0.9));const k=smooth(f.u);
-    cam.position.lerpVectors(f.p0,f.p1,k);ctr.target.lerpVectors(f.t0,f.t1,k);if(f.u>=1)R3.fly=null}
-   ctr.update();if(!R3.paused)renderer.render(scene,cam);requestAnimationFrame(loop)};
+    cam.position.lerpVectors(f.p0,f.p1,k);ctr.target.lerpVectors(f.t0,f.t1,k);redraw();if(f.u>=1)R3.fly=null}
+   ctr.update();if(R3.stale&&!R3.paused)draw();requestAnimationFrame(loop)};
   requestAnimationFrame(loop);
  }catch(e){console.error(e);$('err').style.display='grid';R3=null}
 }
 // A link straight to the Inside tab (planner.html#tab=inside) is followed before there is a bag to open:
+// ask for the 3D picture to be drawn again: whatever changes what it shows calls this
+function redraw(){if(R3)R3.stale=true}
 // showTab sets this, and the bag opens as soon as it is built.
 let openFirst=false;
 // The bag itself is built by bag3d.js. Here: fit the camera and the sun's shadow to it, and place the drag handles.
 function build3D(){
  if(!R3)return;
- R3.bag=buildBag(st,R3.group);R3.strap=R3.bag.strapTop;
+ R3.bag=buildBag(st,R3.group);R3.strap=R3.bag.strapTop;redraw();
  // the bag's extent, without the soft shadow round its base; and without a long shoulder strap, which the view
  // shows rising from the bag and then going out of the picture, so the bag fills the view
  const measure=(shutTop=null)=>{
@@ -112,6 +119,7 @@ const VIEWS={front:[0,0.12,1],side:[1,0.12,0],three:[0.55,0.3,0.8],top:[0.001,1,
 // turn to a view: at once, or (glide) in a short move
 function camTo(v,glide=!calm()){
  if(!R3||!R3.box)return;
+ redraw();
  if(v!=='inside')R3.view=v;
  const {size,cen}=v==='inside'?R3.boxOpen:R3.box,r=Math.max(size.x,size.y,size.z)*0.5,dist=r/(Math.tan(Math.PI*32/360)*Math.min(R3.clear,R3.cam.aspect))*1.2+10; // fit the narrower side of the view that is clear of the toolbar
  const d=new THREE.Vector3(...VIEWS[v]).normalize(),p1=cen.clone().addScaledVector(d,dist);
@@ -132,7 +140,7 @@ function reshapeBtn(){$('vHandles').setAttribute('aria-pressed',!!R3&&R3.showH&&
 function setOpen(on){
  if(!R3||!R3.bag||!!R3.openTo===!!on)return;
  R3.openTo=on?1:0;
- if(calm()){R3.open=R3.openTo;R3.bag.pose(R3.open);R3.head.intensity=0.5*R3.open}
+ if(calm()){R3.open=R3.openTo;R3.bag.pose(R3.open);R3.head.intensity=0.5*R3.open;redraw()}
  camTo(on?'inside':R3.view);
  buildHandles(geo(st));openBtn();reshapeBtn();hint();
 }
@@ -173,7 +181,7 @@ function handleDefs(g){
 const rangeOf=k=>{const s=sliderFor(k,st.style)||{min:0,max:100,st:1};return k==='TR'?{...s,max:Math.max(1,Math.min(s.max,Math.floor(geo(st).topMax/s.st)*s.st))}:s};
 // small white dots ringed in teal, each with an arrow the way it drags; a bigger unseen ball round each takes the touch
 function buildHandles(g){
- disposeTree(R3.hg);
+ disposeTree(R3.hg);redraw();
  if(!R3.showH||R3.openTo||R3.open)return; // none while the bag is open or still closing: they mark its closed shape
  const rad=Math.max(0.42,Math.max(g.W,g.H)*0.017),flat=(color,o={})=>new THREE.MeshBasicMaterial({color:new THREE.Color(color).convertSRGBToLinear(),depthTest:false,transparent:true,toneMapped:false,...o});
  for(const h of handleDefs(g)){
@@ -538,7 +546,7 @@ function applyMix(m,own=!$('keepShape').checked){
  toast(`${m.n}: ${low(m.d)}.${move&&!own?` Your ${had.toLowerCase()} has no ${miss.map(p=>p==='flap'?'flap':low(partName(p,m.style))).join(' or ')} for it, so it is shown on its own style.`:''} Undo brings your bag back.`,move&&!own?6500:3800);
 }
 for(const id of['looksLeather','looksCrochet'])document.getElementById(id).onclick=e=>pick(e,b=>applyMix(MIXES[+b.dataset.i]));
-initLeathers({get:leatherView,chooseLeather,chooseColour,pause:on=>{if(R3)R3.paused=on}});
+initLeathers({get:leatherView,chooseLeather,chooseColour,pause:on=>{if(R3){R3.paused=on;redraw()}}});
 $('logo').onclick=e=>pick(e,b=>{st.logo=b.dataset.v;update()});
 $('finish').onchange=e=>{st.finish=e.target.value;update()};
 $('logoPos').onchange=e=>{st.logoPos=e.target.value;update()};
@@ -618,6 +626,8 @@ if(R3){
 /* ---------- install as an app, and offline ---------- */
 setupInstall($('install'),toast);
 keepOffline();
+// a page shown again (its tab chosen, or brought back by the Back button) may have lost its picture
+document.addEventListener('visibilitychange',redraw);addEventListener('pageshow',redraw);
 // the planner fills the screen under the top bar on desktop (style.css reads --hdr)
 {const hdr=document.querySelector('header'),setHdr=()=>document.documentElement.style.setProperty('--hdr',hdr.offsetHeight+'px');setHdr();const roHdr=new ResizeObserver(setHdr);roHdr.observe(hdr)}
 
