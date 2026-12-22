@@ -136,7 +136,6 @@ function setOpen(on){
  camTo(on?'inside':R3.view);
  buildHandles(geo(st));openBtn();reshapeBtn();hint();
 }
-// what a drag does just now, in a line at the top of the view
 // What a drag does, said over the foot of the picture. It goes at the first touch of the picture, so it is never
 // in the way of the bag for long, and comes back when what it says changes: the bag opened, or the dots put away.
 function hint(){
@@ -452,7 +451,7 @@ let raf=0;
 let dragging=null;
 const hist=[],redo=[];let lastSnap=JSON.stringify(st);
 function commit(){const now=JSON.stringify(st);if(now===lastSnap)return;hist.push(lastSnap);if(hist.length>80)hist.shift();redo.length=0;lastSnap=now;undoBtns()}
-// undo and redo stand twice in the page, in the toolbar and in a phone's name strip: both pairs are kept alike
+// undo and redo stand twice in the page, in the toolbar and beside the name for a phone: both pairs are kept alike
 function undoBtns(){const off={undo:!hist.length&&JSON.stringify(st)===lastSnap,redo:!redo.length};for(const b of document.querySelectorAll('[data-do]'))b.disabled=off[b.dataset.do]}
 function restore(snap){const prevStyle=st.style;st=JSON.parse(snap);lastSnap=snap;if(R3&&st.style!==prevStyle)R3.refit=true;update();undoBtns()}
 function undo(){clearTimeout(update.t);commit();if(!hist.length)return;redo.push(lastSnap);restore(hist.pop())}
