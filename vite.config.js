@@ -33,8 +33,9 @@ function offlineFiles() {
 export default defineConfig({
   // relative paths, so the built app works from any folder (for example GitHub Pages at /bag-planner/)
   base: './',
-  // three.js is most of the bundle; it is loaded once and kept by the service worker
+  // three.js is most of the planner's script (some 600 kB of 810); it is loaded once and kept by the service
+  // worker. The build warns when a script passes this size in kB, so a jump in it is noticed.
   // two pages: the front page and the planner
-  build: { chunkSizeWarningLimit: 800, rollupOptions: { input: { home: 'index.html', planner: 'planner.html' } } },
+  build: { chunkSizeWarningLimit: 900, rollupOptions: { input: { home: 'index.html', planner: 'planner.html' } } },
   plugins: [offlineFiles()],
 });
