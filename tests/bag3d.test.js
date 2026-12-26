@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { buildBag } from '../src/bag3d.js';
 import { sanitize } from '../src/design.js';
 import { geo } from '../src/pattern.js';
+import { EXPOSURE } from '../src/studio.js';
 
 function build(design) {
   const st = sanitize(design), group = new THREE.Group(), bag = buildBag(st, group);
@@ -160,4 +161,105 @@ test('each patch lies on the leather, turns with the piece it is on, and takes n
   group.updateMatrixWorld(true);
   patches.forEach((m, i) => assert.ok(middle(m).distanceTo(shut[i]) > 2, 'it moves when the bag opens'));
   bag.pose(0);
+});
+
+// ---------- the fittings ----------
+// Polished metal is what a bag's fittings are made of: it mirrors the room, where the fittings read as matte yellow
+// plastic while their metal was dull. All of a bag's fittings are of the one metal.
+const fittings = (group) => meshes(group).filter((m) => m.material.metalness === 1 && !m.material.bumpMap);
+test("a bag's fittings are of one polished metal, which mirrors the room as brightly in the picture as it did", () => {
+  for (const design of [{ style: 'tophandle', clasp: 'turnlock' }, { style: 'crossbody', clasp: 'snap' }, { style: 'bucket', hwFinish: 'silver' }]) {
+    const metals = new Set(fittings(build(design).group).map((m) => m.material));
+    assert.equal(metals.size, 1, JSON.stringify(design));
+    const [metal] = metals;
+    assert.ok(metal.roughness >= 0.08 && metal.roughness <= 0.15, 'polished, not dull: ' + metal.roughness);
+    // the room in the metal, as the picture shows it: when the picture's exposure was 0.74, the metal took 1.25 of the room
+    assert.ok(Math.abs(metal.envMapIntensity * EXPOSURE - 1.25 * 0.74) < 0.03, `${metal.envMapIntensity} of the room at an exposure of ${EXPOSURE}`);
+  }
+});
+
+// The turn-lock's plate on the flap: the one piece of metal cut from an outline, with a slot through it. In the
+// plate's own measure x runs across it, y up it and z out of the flap.
+const lockPlate = (group) => fittings(group).find((m) => m.geometry.type === 'ExtrudeGeometry');
+const corners = (geom) => { const p = geom.attributes.position, n = geom.attributes.normal, out = []; for (let i = 0; i < p.count; i++) out.push({ p: [p.getX(i), p.getY(i), p.getZ(i)], n: [n.getX(i), n.getY(i), n.getZ(i)], tri: Math.floor(i / 3) }); return out; };
+const angle = (a, b) => (Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]))) * 180) / Math.PI;
+function plateParts(group) {
+  const plate = lockPlate(group), cs = corners(plate.geometry), top = Math.max(...cs.map((c) => c.p[2])), wide = Math.max(...cs.map((c) => c.p[0]));
+  // its triangles, by the heights of their corners: the face is all at the top; the chamfer runs from the top down to
+  // the level where the plate is widest
+  const tris = new Map();
+  for (const c of cs) { if (!tris.has(c.tri)) tris.set(c.tri, []); tris.get(c.tri).push(c); }
+  const foot = Math.max(...cs.filter((c) => c.p[0] > wide - 1e-6).map((c) => c.p[2]));
+  const face = [], chamfer = [];
+  for (const t of tris.values()) {
+    const zs = t.map((c) => c.p[2]);
+    if (Math.min(...zs) > top - 1e-6) face.push(...t);
+    else if (Math.max(...zs) > top - 1e-6 && Math.min(...zs) > foot - 1e-6) chamfer.push(...t);
+  }
+  return { plate, cs, top, wide, foot, face, chamfer };
+}
+test("the lock's plate has a chamfer round its face, one flat band wide enough to catch the light", () => {
+  const { cs, top, wide, foot, face, chamfer } = plateParts(build({ style: 'tophandle', clasp: 'turnlock' }).group);
+  const band = wide - Math.max(...face.map((c) => c.p[0])), high = top - foot;
+  assert.ok(band >= 0.09 && band <= 0.16, `a millimetre or so wide: ${band.toFixed(3)}`);
+  assert.ok(high >= 0.05 && high <= 0.1, `and a little less high: ${high.toFixed(3)}`);
+  for (const c of cs) assert.ok(c.p[2] > top - 1e-6 || c.p[2] < foot + 1e-6, 'one band, with nothing between its top and its foot: ' + c.p[2]);
+  assert.ok(chamfer.length >= 3 * 2 * 40, 'all round the rim and round the slot: ' + chamfer.length / 3 + ' triangles');
+  // it is an edge against the face, and round the plate's corners it turns smoothly
+  const at = new Map();
+  for (const c of chamfer) {
+    const tilt = angle(c.n, [0, 0, 1]);
+    assert.ok(tilt > 20 && tilt < 50, `it slopes away from the face: ${tilt.toFixed(1)}°`);
+    const k = c.p.map((v) => v.toFixed(4)).join();
+    if (at.has(k)) assert.ok(at.get(k).every((v, i) => Math.abs(v - c.n[i]) < 1e-5), 'one normal where two of its flats meet');
+    else at.set(k, c.n);
+  }
+  const turns = [...at.values()];
+  assert.ok(turns.some((n) => Math.abs(n[0]) > 0.2 && Math.abs(n[1]) > 0.2), 'round a corner it looks part sideways, part up or down');
+});
+test("the plate's face is lit as a low dome, so the room slides across the polished metal", () => {
+  const { face, cs } = plateParts(build({ style: 'tophandle', clasp: 'turnlock' }).group);
+  const xs = cs.map((c) => c.p[0]), mid = (Math.max(...xs) + Math.min(...xs)) / 2, reach = Math.max(...face.map((c) => Math.abs(c.p[0] - mid)));
+  for (const c of face) {
+    const lean = (Math.atan2(c.n[0], c.n[2]) * 180) / Math.PI, out = (c.p[0] - mid) / reach;
+    assert.ok(Math.abs(Math.hypot(...c.n) - 1) < 1e-5);
+    assert.ok(Math.abs(lean - out * 8) < 2.5, `at ${out.toFixed(2)} of the way out it leans ${lean.toFixed(1)}°`);
+  }
+  const most = Math.max(...face.map((c) => angle(c.n, [0, 0, 1])));
+  assert.ok(most > 5 && most < 12, `a low dome: ${most.toFixed(1)}° at most`);
+});
+test("the turn piece still passes the plate's slot, and stands just clear of its face", () => {
+  const { group } = build({ style: 'tophandle', clasp: 'turnlock' }), { plate, cs } = plateParts(group);
+  const size = (m) => { m.geometry.computeBoundingBox(); return m.geometry.boundingBox.getSize(new THREE.Vector3()); };
+  const turn = fittings(group).find((m) => { const v = size(m); return Math.abs(v.x - 0.64) < 1e-6 && Math.abs(v.y - 1.85) < 1e-6; });
+  assert.ok(turn, 'the bar that is turned across the slot');
+  // the slot's wall, level by level: the narrowest it gets, along it and across it (its middle is 0.32 above the plate's)
+  const levels = new Map();
+  for (const c of cs) {
+    if (Math.abs(c.p[0]) > 1.19 || Math.abs(c.p[1] - 0.32) > 0.75) continue;
+    const k = c.p[2].toFixed(4), l = levels.get(k) || [0, 0];
+    levels.set(k, [Math.max(l[0], Math.abs(c.p[0])), Math.max(l[1], Math.abs(c.p[1] - 0.32))]);
+  }
+  const long = Math.min(...[...levels.values()].map((l) => l[0])), across = Math.min(...[...levels.values()].map((l) => l[1]));
+  assert.ok(long >= 1.85 / 2 - 1e-6 && long < 1.85 / 2 + 0.06, `half as long as the bar, and a little: ${long.toFixed(3)}`);
+  assert.ok(across >= 0.64 / 2 + 0.02 && across < 0.64 / 2 + 0.08, `half as wide as the bar, and a little: ${across.toFixed(3)}`);
+  const lowest = new THREE.Box3().setFromObject(turn).min.z, face = new THREE.Box3().setFromObject(plate).max.z;
+  assert.ok(lowest - face > 0.03 && lowest - face < 0.08, `the bar stands ${(lowest - face).toFixed(3)} off the face`);
+});
+test('rings are round: no flats show round a ring or round its wire', () => {
+  const rings = (design) => fittings(build(design).group).filter((m) => !m.isInstancedMesh && (m.geometry.type === 'TorusGeometry' || m.geometry.type === 'TubeGeometry'));
+  const handles = rings({ style: 'tophandle' }), ds = rings({ style: 'crossbody' }), charm = rings({ style: 'tote', charm: 'tag' });
+  assert.equal(handles.length, 2, 'a ring at each end of the handle');
+  assert.equal(ds.length, 2, 'a D-ring each side');
+  assert.equal(charm.length, 2, "the charm's ring and its tag's");
+  for (const m of [...handles, ...charm]) {
+    assert.ok(m.geometry.parameters.tubularSegments >= 40, 'round the ring: ' + m.geometry.parameters.tubularSegments);
+    assert.ok(m.geometry.parameters.radialSegments >= 12, 'round the wire: ' + m.geometry.parameters.radialSegments);
+  }
+  for (const m of ds) {
+    assert.ok(m.geometry.parameters.radialSegments >= 12, 'round the wire: ' + m.geometry.parameters.radialSegments);
+    // the D's curve is half a turn, and a little over half of the ring's length: given, and drawn, in steps of 8° at most
+    assert.ok(m.geometry.parameters.path.curves.length >= 24, 'round the D: given in ' + m.geometry.parameters.path.curves.length + ' steps');
+    assert.ok(m.geometry.parameters.tubularSegments >= 40, 'and drawn in ' + m.geometry.parameters.tubularSegments);
+  }
 });

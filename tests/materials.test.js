@@ -65,7 +65,7 @@ test('a leather is lit as it was: with no hollows its hollows are plain white, w
 // as the bag turns; drawn with none, pebbled calf read as felt, or card. So a leather with little or no glaze takes
 // a thin coat all the same, a rough one, which spreads the lamp's light where a glaze would mirror the lamp. A glazed
 // leather keeps its own glaze, and suede and yarn, whose nap catches the light in its own way, take none.
-const GLAZED = ['box', 'croc', 'python', 'lizard', 'stingray', 'gator'], MATTE = ['pebbled', 'tumbled', 'ostrich', 'vegtan', 'fine'], SOFT = ['suede', 'rib', 'single', 'bobble'];
+const GLAZED = ['fine', 'box', 'croc', 'python', 'lizard', 'stingray', 'gator'], MATTE = ['pebbled', 'tumbled', 'ostrich', 'vegtan'], SOFT = ['suede', 'rib', 'single', 'bobble'];
 test('every material is glazed, matte or soft', () => {
   assert.deepEqual([...GLAZED, ...MATTE, ...SOFT].sort(), Object.keys(MAT).sort());
   for (const k of GLAZED) assert.ok(MAT[k].clear >= LUSTRE.coat, k);
@@ -74,12 +74,13 @@ test('every material is glazed, matte or soft', () => {
 test('a leather with little or no glaze takes a soft lustre: a thin coat, rough enough to spread the light', () => {
   for (const k of MATTE) {
     assert.equal(mat(k).clearcoat, LUSTRE.coat, k + ': as thin a coat as any');
-    assert.ok(mat(k).clearcoatRoughness >= 0.28 && mat(k).clearcoatRoughness <= 0.45, `${k}: ${mat(k).clearcoatRoughness}`);
+    assert.ok(mat(k).clearcoatRoughness >= 0.35 && mat(k).clearcoatRoughness <= 0.5, `${k}: ${mat(k).clearcoatRoughness}`);
   }
-  assert.ok(LUSTRE.coat >= 0.2 && LUSTRE.coat <= 0.35, 'a lustre, not a glaze: ' + LUSTRE.coat);
+  // thin: at 0.3 the light from behind laid a chalky bloom on a lid seen from the front
+  assert.ok(LUSTRE.coat >= 0.2 && LUSTRE.coat <= 0.26, 'a lustre, not a glaze: ' + LUSTRE.coat);
   // the less finish a leather has, the broader its sheen
   const rough = (k) => mat(k).clearcoatRoughness;
-  assert.ok(rough('pebbled') === rough('tumbled') && rough('pebbled') > rough('ostrich') && rough('ostrich') > rough('vegtan') && rough('vegtan') > rough('fine'), MATTE.map(rough).join(' '));
+  assert.ok(rough('pebbled') === rough('tumbled') && rough('pebbled') > rough('ostrich') && rough('ostrich') > rough('vegtan'), MATTE.map(rough).join(' '));
 });
 test('a glazed leather keeps its glaze as it was, sharp enough to mirror the room', () => {
   for (const k of GLAZED) {

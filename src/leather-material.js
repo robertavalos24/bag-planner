@@ -36,7 +36,7 @@ const FOLLOW = { lizard: 0.15, stingray: 0.35 };
 // that thin all the same, a rough one, which spreads the lamp's light where a glaze would mirror the lamp: `rough`
 // on a leather with no finish at all, and finer by `finer` of whatever glaze the leather has. A glazed leather keeps
 // its own glaze, sharp enough to mirror the room, and the soft ones take none.
-export const LUSTRE = { coat: 0.3, rough: 0.42, finer: 0.5 };
+export const LUSTRE = { coat: 0.24, rough: 0.45, finer: 0.5 };
 const GLAZE = 0.16; // how rough a true glaze is
 const coatOf = (L, soft) => (soft ? [0, GLAZE] : L.clear >= LUSTRE.coat ? [L.clear, GLAZE] : [LUSTRE.coat, LUSTRE.rough - LUSTRE.finer * L.clear]);
 

@@ -183,7 +183,7 @@ export function cmUV(g, su, sv) {
   return g;
 }
 // A rounded bead along a path of [x, y, z] points: the painted edge of a seam, or a rim.
-export function beadGeometry(points, radius, closed = false) {
+export function beadGeometry(points, radius, closed = false, sides = 8, per = 4) {
   const pts = [];
   for (const p of points) {
     const v = new THREE.Vector3(p[0], p[1], p[2]);
@@ -193,7 +193,7 @@ export function beadGeometry(points, radius, closed = false) {
   const curve = new THREE.CurvePath();
   for (let i = 0; i < pts.length - 1; i++) curve.add(new THREE.LineCurve3(pts[i], pts[i + 1]));
   if (closed) curve.add(new THREE.LineCurve3(pts.at(-1), pts[0]));
-  const L = curve.getLength(), g = new THREE.TubeGeometry(curve, Math.max(8, Math.min(700, Math.round(L * 4))), radius, 8, closed);
+  const L = curve.getLength(), g = new THREE.TubeGeometry(curve, Math.max(8, Math.min(700, Math.round(L * per))), radius, sides, closed);
   return cmUV(g, L, 2 * Math.PI * radius);
 }
 
@@ -366,4 +366,56 @@ export function bandGeometry(path, ups, width, thick, k = 6) {
     }
   }
   return mesh(pos, uv, idx);
+}
+
+// Normals for a piece of cut metal. three.js draws a piece cut from an outline with every flat on its own, which is
+// right across its edges (the rim of its face, the foot of its chamfer) and wrong round its corners: those are a few
+// flats each, and showed as flats once the metal was polished. Here flats that meet at less than `degrees` are drawn
+// as one round surface: where they meet, each takes the mean of their directions, a flat counting once however many
+// triangles it is cut into. Flats that meet at more keep their own, and the edge stays an edge. The piece must have
+// its triangles' corners one by one (not indexed), and is given back.
+export function creased(g, degrees) {
+  const p = g.attributes.position, flats = [], at = new Map(), least = Math.cos((degrees * Math.PI) / 180);
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  const key = (i) => `${Math.round(p.getX(i) * 1e4)},${Math.round(p.getY(i) * 1e4)},${Math.round(p.getZ(i) * 1e4)}`;
+  for (let t = 0; t < p.count / 3; t++) {
+    a.fromBufferAttribute(p, 3 * t);
+    b.fromBufferAttribute(p, 3 * t + 1).sub(a);
+    c.fromBufferAttribute(p, 3 * t + 2).sub(a);
+    flats.push(b.clone().cross(c).normalize());
+    for (let k = 0; k < 3; k++) { const id = key(3 * t + k); if (!at.has(id)) at.set(id, []); at.get(id).push(t); }
+  }
+  const normal = new Float32Array(p.count * 3), sum = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    const own = flats[Math.floor(i / 3)], met = [];
+    for (const t of at.get(key(i))) if (flats[t].dot(own) >= least && !met.some((m) => m.dot(flats[t]) > 1 - 1e-6)) met.push(flats[t]);
+    sum.set(0, 0, 0);
+    for (const m of met) sum.add(m);
+    sum.normalize().toArray(normal, 3 * i);
+  }
+  g.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+  return g;
+}
+
+// A polished plate that is dead flat mirrors one spot of the room all over, and reads as a sticker. A real one is
+// very slightly pillowed, so the room slides across it. The piece's face that looks straight out (along z) stays
+// flat, and is lit as if it rose a little towards its middle: its normals lean out from the middle, by `lean`
+// (in radians) at the ends of its width and in step with the distance from the middle everywhere. The piece is
+// given back.
+export function pillowed(g, lean) {
+  const p = g.attributes.position, n = g.attributes.normal, face = [];
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (let i = 0; i < p.count; i++) {
+    if (n.getZ(i) < 0.999) continue;
+    face.push(i);
+    x0 = Math.min(x0, p.getX(i)); x1 = Math.max(x1, p.getX(i));
+    y0 = Math.min(y0, p.getY(i)); y1 = Math.max(y1, p.getY(i));
+  }
+  const k = Math.tan(lean) / ((x1 - x0) / 2);
+  for (const i of face) {
+    const x = k * (p.getX(i) - (x0 + x1) / 2), y = k * (p.getY(i) - (y0 + y1) / 2), l = Math.hypot(x, y, 1);
+    n.setXYZ(i, x / l, y / l, 1 / l);
+  }
+  n.needsUpdate = true;
+  return g;
 }

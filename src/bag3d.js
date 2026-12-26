@@ -18,7 +18,7 @@ import { geo, flapOutline, flapStitch, frontStitch, backStitch, springPoint, top
 import { leatherMaterial, bobbleMaterial, bobbleShadowMaterial, disposeMaterial, withUv2 } from './leather-material.js';
 import { BOBBLE, bobbleSites, bobbleMeshes, placeBobbles } from './bobbles.js';
 import { SHADOW_Y } from './studio.js';
-import { panelGeometry, patchGeometry, gussetGeometry, wallGeometry, beadGeometry, beadCap, bandGeometry, bandFrames, bulge, gussetBow, pathFrame, pathWalk, densify, splitAt, cmUV, quiltLift, quiltLines, spanAt, swell, yRange, waviness, wallRipple, WAVE, waveDepth, edgeBand } from './shapes3d.js';
+import { panelGeometry, patchGeometry, gussetGeometry, wallGeometry, beadGeometry, beadCap, bandGeometry, bandFrames, bulge, gussetBow, pathFrame, pathWalk, densify, splitAt, cmUV, quiltLift, quiltLines, spanAt, swell, yRange, waviness, wallRipple, WAVE, waveDepth, edgeBand, creased, pillowed } from './shapes3d.js';
 
 /* ---------- materials, kept from one build to the next ---------- */
 const MATS = new Map();
@@ -217,7 +217,9 @@ export function buildBag(st, group) {
     return [turn, inner];
   };
   const poses = [], ease = (u) => { const c = Math.max(0, Math.min(1, u)); return c * c * (3 - 2 * c); };
-  const metal = keep('metal|' + st.hwFinish, () => new THREE.MeshStandardMaterial({ color: lin(HW[st.hwFinish] || HW.gold), metalness: 1, roughness: 0.24, envMapIntensity: 1.25 }));
+  // the fittings: polished metal, which mirrors the room. It takes more of the room than the leather does, so the
+  // room shows in it as brightly as the lamp shows on the leather.
+  const metal = keep('metal|' + st.hwFinish, () => new THREE.MeshStandardMaterial({ color: lin(HW[st.hwFinish] || HW.gold), metalness: 1, roughness: 0.13, envMapIntensity: 1.7 }));
   const zipTape = () => keep('zip|tape', () => new THREE.MeshStandardMaterial({ color: lin('#2a2521'), roughness: 0.85, side: THREE.DoubleSide }));
   // a part's material: leather, or crochet (both = seen from both sides, for unlined crochet)
   const leather = (part, both = false) => { const L = leatherOf(st, part); return keep(`leather|${L.t}|${L.c}|${both ? 2 : 1}`, () => leatherMaterial(L.t, L.c, both ? THREE.DoubleSide : THREE.FrontSide)); };
@@ -565,7 +567,7 @@ export function buildBag(st, group) {
         const bump = new THREE.CanvasTexture(c);
         bump.wrapS = bump.wrapT = THREE.RepeatWrapping;
         bump.repeat.set(3.2, 1);
-        return new THREE.MeshStandardMaterial({ color: lin(HW[st.hwFinish] || HW.gold), metalness: 1, roughness: 0.3, bumpMap: bump, bumpScale: 0.05, side: THREE.DoubleSide });
+        return new THREE.MeshStandardMaterial({ color: lin(HW[st.hwFinish] || HW.gold), metalness: 1, roughness: 0.3, envMapIntensity: 1.35, bumpMap: bump, bumpScale: 0.05, side: THREE.DoubleSide });
       });
       // a strip along the zip between two rows of points, given by rows(x, a) for openness a, x being how far
       // along the zip from its middle
@@ -633,7 +635,7 @@ export function buildBag(st, group) {
     const tw = lw * 0.8, word = new THREE.PlaneGeometry(tw, tw / 6, 8, 1), wp = word.attributes.position;
     for (let i = 0; i < wp.count; i++) wp.setXYZ(i, ...wallAt(wp.getX(i), ly + wp.getY(i), 0.105));
     word.computeVertexNormals();
-    add(word, keep('logo|label', () => new THREE.MeshStandardMaterial({ color: lin('#e3c063'), metalness: 0.85, roughness: 0.3, emissive: new THREE.Color(0x3a2a06), alphaMap: new THREE.CanvasTexture(logoCanvas('word').c), transparent: true, alphaTest: 0.3 })), false);
+    add(word, keep('logo|label', () => new THREE.MeshStandardMaterial({ color: lin('#e3c063'), metalness: 0.85, roughness: 0.3, envMapIntensity: 1.35, emissive: new THREE.Color(0x3a2a06), alphaMap: new THREE.CanvasTexture(logoCanvas('word').c), transparent: true, alphaTest: 0.3 })), false);
     sewn(box4(ly, lw - 0.36, lh - 0.36, [0.1, 0.1, 0.1, 0.1]), () => 0.09, true);
     // the pocket, the size the pattern cuts it, under the label
     const pw = Math.round(Math.min(bucket ? Math.PI * g.Wt * 0.3 : g.Wt * 0.65, 20) * 2) / 2, y1 = ly - lh / 2 - 0.9, ph = Math.min(Math.round(Math.min(H * 0.55, 15) * 2) / 2, y1 - 1.2);
@@ -746,8 +748,8 @@ export function buildBag(st, group) {
       band(tab, tab.map(() => [sx, 0, 0]), tw, 'strap', false);
       room(bucket ? 'wall' : 'gusset', boxRoom(sx > 0 ? 0 : -Infinity, sx > 0 ? Infinity : 0, Hs - 3, Hs + 2, -tw / 2, tw / 2));
       // the D-ring: its curve rises from the bar's back end over to its front end, and the bar closes it
-      const ring = Array.from({ length: 13 }, (_, i) => { const f = Math.PI - (Math.PI * i) / 12; return [sx * xr, yb + hw * Math.sin(f), hw * Math.cos(f)]; });
-      add(beadGeometry(ring, 0.13, true), metal);
+      const ring = Array.from({ length: 25 }, (_, i) => { const f = Math.PI - (Math.PI * i) / 24; return [sx * xr, yb + hw * Math.sin(f), hw * Math.cos(f)]; });
+      add(beadGeometry(ring, 0.13, true, 12, 8), metal);
     }
     const y0 = yb + hw, x = xr;
     const c = fitLen((h) => curve([[-x, y0], [-x, y0 + 1], [-x * 0.9, y0 + h * 0.55], [-x * 0.4, y0 + h * 0.93], [0, y0 + h], [x * 0.4, y0 + h * 0.93], [x * 0.9, y0 + h * 0.55], [x, y0 + 1], [x, y0]]), g.L);
@@ -780,7 +782,7 @@ export function buildBag(st, group) {
       }
       for (const x of [-a, a]) {
         add(cmUV(new THREE.SphereGeometry(tr * 1.04, 16, 10), 2 * Math.PI * tr, Math.PI * tr), leather('strap'), true, lid).position.set(x, y0, z);
-        add(new THREE.TorusGeometry(rr, 0.13, 10, 32), metal, true, lid).position.set(x, yR, z);
+        add(new THREE.TorusGeometry(rr, 0.13, 14, 48), metal, true, lid).position.set(x, yR, z);
         const depth = two ? 1.5 : Math.min(2.2, D * 0.5), loop = cmUV(new RoundedBoxGeometry(tr * 2.1, 0.5, depth, 2, 0.14), tr * 2.1, depth);
         loop.translate(0, 0.27, 0);
         loop.rotateZ(x < 0 ? tilt : -tilt); // flat on the lid, rounded or not
@@ -828,7 +830,7 @@ export function buildBag(st, group) {
       text.position.set(X, Y, Z + flip * 0.145);
       if (flip < 0) text.rotation.y = Math.PI;
       lp.add(text);
-    } else if (fin === 'foil') decal(art('foil', () => new THREE.MeshStandardMaterial({ color: lin('#e3c063'), metalness: 0.85, roughness: 0.3, emissive: new THREE.Color(0x3a2a06), transparent: true, alphaTest: 0.3 })));
+    } else if (fin === 'foil') decal(art('foil', () => new THREE.MeshStandardMaterial({ color: lin('#e3c063'), metalness: 0.85, roughness: 0.3, envMapIntensity: 1.35, emissive: new THREE.Color(0x3a2a06), transparent: true, alphaTest: 0.3 })));
     else decal(keep(`logo|${st.logo}|deboss|${col}`, () => {
       const am = new THREE.CanvasTexture(logoCanvas(st.logo).c);
       return new THREE.MeshStandardMaterial({ color: lin(shade(col, -0.45)), roughness: 0.7, alphaMap: am, bumpMap: am, bumpScale: -0.3, transparent: true, opacity: 0.8, alphaTest: 0.3 });
@@ -854,7 +856,7 @@ export function buildBag(st, group) {
     if (bucket) { const gx = grp.position.x, gz = grp.position.z; room('wall', (p) => Math.hypot(p[0] - gx, p[2] - gz) < 1.8 + reach && p[1] > y - 7.6 - reach); }
     else for (const where of flap ? ['flap', 'front'] : ['front']) room(where, boxRoom(cx - 1.7, cx + 1.7, y - 7.6, y + 1));
     if (flap) poses.push(() => { grp.rotation.x = -(lidP.rotation.x + (flapP ? flapP.rotation.x : 0)); });
-    const ring = add(new THREE.TorusGeometry(0.7, 0.12, 10, 28), metal, true, grp);
+    const ring = add(new THREE.TorusGeometry(0.7, 0.12, 12, 40), metal, true, grp);
     ring.rotation.y = Math.PI / 2;
     add(new THREE.CylinderGeometry(0.07, 0.07, 1.6, 8), metal, true, grp).position.y = -1.4;
     if (st.charm === 'disc') {
@@ -872,7 +874,7 @@ export function buildBag(st, group) {
       const dm = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.4), keep(`logo|tag|${st.logo}|${L.c}`, () => new THREE.MeshStandardMaterial({ color: lin(shade(L.c, -0.5)), alphaMap: new THREE.CanvasTexture(c), transparent: true, alphaTest: 0.3 })));
       dm.position.set(0, -4.4, 0.1);
       grp.add(dm);
-      add(new THREE.TorusGeometry(0.35, 0.1, 8, 20), metal, true, grp).position.set(0, -2.6, 0.1);
+      add(new THREE.TorusGeometry(0.35, 0.1, 12, 40), metal, true, grp).position.set(0, -2.6, 0.1);
     }
   }
   if (flap && st.clasp !== 'none') {
@@ -880,23 +882,30 @@ export function buildBag(st, group) {
     if (st.clasp === 'turnlock') {
       // a twist-lock: a slotted plate on the flap, backed by a second plate inside it; on the front, under it,
       // a base with a post and a turn piece. The turn piece passes through the slot and is turned across it to lock.
-      const yL = yb + Math.min(3.1, Math.max(2.2, g.F * 0.3)), ys = yL + 0.32, pd = 0.16;
+      const yL = yb + Math.min(3.1, Math.max(2.2, g.F * 0.3)), ys = yL + 0.32;
+      // the plate: how far its face stands off the flap, and the chamfer round the face, so wide and so high
+      const face = 0.2, cut = 0.11, rise = 0.07;
       room('flap', boxRoom(-1.75, 1.75, yL - 1.35, yL + 1.35));
       // a flat plate w × h about (0, y) lies on the highest point of the surface under it (far = -1: the lowest)
       const rest = (zOf, w, h, y, far = 1) => far * Math.max(...[[0, 0], [-1, -1], [1, -1], [-1, 1], [1, 1], [0, 1], [0, -1]].map(([i, j]) => far * zOf((i * w) / 2, y + (j * h) / 2)));
       const zf = rest(flapZ, 3.5, 2.7, yL) + 0.02, zi = rest(flapZ, 2.9, 1.9, yL + 0.2, -1) - 0.02;
       const rect = (w, h, r, dy = 0) => roundPoly([[-w / 2, h / 2 + dy], [-w / 2, -h / 2 + dy], [w / 2, -h / 2 + dy], [w / 2, h / 2 + dy]], [r, r, r, r]).map(([x, y]) => new THREE.Vector2(x, y));
-      const sh = new THREE.Shape(rect(3.5, 2.7, 0.55)), slotPts = rect(1.95, 0.82, 0.38, 0.32);
+      // the plate is 3.6 by 2.8 at its widest, and its slot at its narrowest lets the turn piece just through: the
+      // chamfer cuts the face that much smaller than the one, and its opening that much wider than the other
+      const sh = new THREE.Shape(rect(3.6 - 2 * cut, 2.8 - 2 * cut, 0.6 - cut)), slotPts = rect(1.85 + 2 * cut, 0.72 + 2 * cut, 0.33 + cut, 0.32);
       sh.holes.push(new THREE.Path([...slotPts].reverse()));
-      add(new THREE.ExtrudeGeometry(sh, { depth: pd, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.05, bevelSegments: 3, curveSegments: 4 }), metal, true, flapG).position.set(0, yL, zf);
+      // cut metal: crisp where the chamfer meets the face and the wall, round where it turns the plate's corners,
+      // and the face lit as a low dome, as polished plate is never dead flat
+      const plate = new THREE.ExtrudeGeometry(sh, { depth: 0.1, bevelEnabled: true, bevelThickness: rise, bevelSize: cut, bevelSegments: 1 });
+      add(pillowed(creased(plate, 25), 0.14), metal, true, flapG).position.set(0, yL, zf + face - 0.1 - rise);
       contact(3.5, 2.7, 0.5, flapG).translate(0.06, yL - 0.1, zf - 0.004); // the plate's shade on the flap, a little down and away from the lamp
-      if (st.engrave) engraved(2.5, 0.62, 0, yL - 0.78, zf + pd + 0.05, flapG);
+      if (st.engrave) engraved(2.5, 0.62, 0, yL - 0.78, zf + face + 0.01, flapG);
       // the slot goes through the flap: dark where the plate is cut away, outside and in
       const hole = keep('hole', () => new THREE.MeshBasicMaterial({ color: 0x0d0907, side: THREE.DoubleSide }));
       add(new THREE.ShapeGeometry(new THREE.Shape(slotPts)), hole, false, flapG).position.set(0, yL, zf + 0.006);
       add(new RoundedBoxGeometry(2.9, 1.9, 0.07, 2, 0.03), metal, false, flapG).position.set(0, yL + 0.2, zi - 0.035);
       add(new THREE.ShapeGeometry(new THREE.Shape(slotPts)), hole, false, flapG).position.set(0, yL, zi - 0.075);
-      const zb = rest(frontZ, 2.6, 1.7, ys), zt = zf + pd + 0.32;
+      const zb = rest(frontZ, 2.6, 1.7, ys), zt = zf + face + 0.28;
       add(new RoundedBoxGeometry(2.6, 1.7, 0.14, 2, 0.06), metal).position.set(0, ys, zb + 0.07);
       const post = add(new THREE.CylinderGeometry(0.3, 0.3, zt - zb, 16), metal);
       post.rotation.x = Math.PI / 2;

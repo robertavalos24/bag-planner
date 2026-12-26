@@ -111,7 +111,7 @@ export function fadeGroundShadow(shader, u) {
 // A second light, far off behind the bag on the lamp's side and above, which casts no shadow: it picks out the far
 // edges, and when the bag is turned round it lifts the back, which the lamp does not reach, to about four tenths of
 // what the lamp gives the front, so the back can still be read.
-export const RIM = { az: -148, el: 32.5, light: 0.6 };
+export const RIM = { az: -148, el: 32.5, light: 0.54 };
 // How high the picture of the bag reaches, for the camera to fit. `allTop` is the top of everything, a shoulder
 // strap included; `bagTop` and `bagBase` are the bag without one. Shut, the picture takes in six tenths of the
 // bag's height of strap and lets the rest go out of the top, so the bag fills the view. Open, pass what that came

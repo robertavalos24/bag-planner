@@ -2,7 +2,8 @@
 // its panel.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { densify, wallGeometry, bandGeometry, quiltLines, panelGeometry, gussetGeometry, beadCap, ripple, waviness, wallRipple, WAVE, waveDepth, edgeBand } from '../src/shapes3d.js';
+import * as THREE from 'three';
+import { densify, wallGeometry, bandGeometry, quiltLines, panelGeometry, gussetGeometry, beadCap, beadGeometry, ripple, waviness, wallRipple, WAVE, waveDepth, edgeBand, creased, pillowed } from '../src/shapes3d.js';
 
 // the triangles of g whose front faces towards centre(m), m being the triangle's middle
 function inward(g, centre) {
@@ -241,4 +242,77 @@ test('its triangles face out of the front whichever way the edge runs, eight bet
     }
     assert.ok(area > 30, 'and they cover the band: ' + area);
   }
+});
+
+// ---------- a piece of cut metal ----------
+// three.js draws a piece cut from an outline with every facet flat. For a plate with rounded corners that is right
+// across its edges (the rim of its face, the foot of its chamfer) and wrong round its corners, which are drawn as a
+// few flats each and showed as such once the metal was polished.
+const vertices = (g) => { const p = g.attributes.position, n = g.attributes.normal, out = []; for (let i = 0; i < p.count; i++) out.push({ p: [p.getX(i), p.getY(i), p.getZ(i)], n: [n.getX(i), n.getY(i), n.getZ(i)] }); return out; };
+const near = (a, b, tol = 1e-6) => a.every((v, i) => Math.abs(v - b[i]) < tol);
+test('creased normals: faces that meet at a slight angle are drawn as one round surface, faces that meet at an edge keep the edge', () => {
+  // a rod of 24 flats, 15° from each to the next, with flat ends
+  const g = creased(new THREE.CylinderGeometry(1, 1, 2, 24).toNonIndexed(), 25);
+  let wall = 0, ends = 0;
+  for (const { p, n } of vertices(g)) {
+    assert.ok(Math.abs(Math.hypot(...n) - 1) < 1e-6, 'one long');
+    if (Math.abs(n[1]) > 0.5) { ends++; assert.ok(near(n, [0, Math.sign(p[1]), 0]), 'an end is flat right up to its rim: ' + n); }
+    else { wall++; const r = Math.hypot(p[0], p[2]); assert.ok(near(n, [p[0] / r, 0, p[2] / r]), 'round the rod the normal points straight out: ' + n); }
+  }
+  assert.equal(wall, 24 * 6);
+  assert.equal(ends, 2 * 24 * 3);
+});
+test('flats that meet at more than the angle given stay flats', () => {
+  const g = creased(new THREE.CylinderGeometry(1, 1, 2, 24).toNonIndexed(), 10), vs = vertices(g);
+  // each flat of the rod keeps the one normal over all its six corners
+  for (let f = 0; f < 24; f++) {
+    const six = vs.slice(f * 6, f * 6 + 6);
+    for (const v of six) assert.ok(near(v.n, six[0].n), 'flat ' + f);
+    assert.ok(Math.abs(six[0].n[1]) < 1e-9);
+  }
+  assert.ok(!near(vs[0].n, vs[6].n), 'and the next flat has its own');
+});
+test('it gives the piece back, with as many corners as it had', () => {
+  const g = new THREE.BoxGeometry(1, 2, 3).toNonIndexed(), n = g.attributes.position.count;
+  assert.equal(creased(g, 25), g);
+  assert.equal(g.attributes.position.count, n);
+  for (const { n: nn } of vertices(g)) assert.equal(nn.filter((v) => Math.abs(v) > 1e-9).length, 1, 'a box keeps its six flat faces: ' + nn);
+});
+
+// A polished plate that is dead flat mirrors one spot of the room all over, and reads as a sticker. A real one is
+// very slightly pillowed, so the room slides across it. The plate here stays flat, and its face is lit as if it rose
+// a little towards its middle.
+test('a pillowed face is lit as a low dome: its normals lean out from the middle, more the further out, the same all round', () => {
+  const lean = 0.15, g = pillowed(creased(new THREE.BoxGeometry(4, 2, 0.5).toNonIndexed(), 25), lean), k = Math.tan(lean) / 2;
+  let face = 0;
+  for (const { p, n } of vertices(g)) {
+    assert.ok(Math.abs(Math.hypot(...n) - 1) < 1e-6, 'one long');
+    if (p[2] > 0 && n[2] > 0.5) {
+      face++;
+      const want = [k * p[0], k * p[1], 1], l = Math.hypot(...want);
+      assert.ok(near(n, want.map((v) => v / l)), `at ${p}: ${n}`);
+      assert.ok(Math.abs(Math.atan2(Math.abs(n[0]), n[2]) - lean) < 1e-6, 'by the angle given at the ends of its width');
+    } else assert.equal(n.filter((v) => Math.abs(v) > 1e-9).length, 1, 'the other faces are as they were: ' + n);
+  }
+  assert.equal(face, 6);
+});
+test('only the face that looks straight out is pillowed, and the piece is given back', () => {
+  const g = creased(new THREE.CylinderGeometry(1, 1, 2, 24).toNonIndexed(), 25).rotateX(Math.PI / 2), before = vertices(g);
+  assert.equal(pillowed(g, 0.2), g);
+  vertices(g).forEach((v, i) => {
+    if (before[i].n[2] > 0.99) assert.ok(Math.hypot(v.p[0], v.p[1]) < 1e-6 ? near(v.n, [0, 0, 1]) : v.n[2] < 1 - 1e-6, 'the end that looks out leans, but for its middle');
+    else assert.ok(near(v.n, before[i].n), 'the rest is as it was');
+  });
+});
+
+// ---------- a ring of wire ----------
+test('a bead is as round as asked: eight flats round it for a painted edge, more for polished wire', () => {
+  const line = [[0, 0, 0], [1, 0, 0], [2, 0.5, 0]];
+  assert.equal(beadGeometry(line, 0.1).parameters.radialSegments, 8);
+  assert.equal(beadGeometry(line, 0.1, false, 14).parameters.radialSegments, 14);
+});
+test('and as finely stepped along its length: four steps to the centimetre, or as many as asked', () => {
+  const line = [[0, 0, 0], [5, 0, 0], [5, 5, 0]];
+  assert.equal(beadGeometry(line, 0.1).parameters.tubularSegments, 40);
+  assert.equal(beadGeometry(line, 0.1, false, 8, 8).parameters.tubularSegments, 80);
 });
