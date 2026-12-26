@@ -4,7 +4,7 @@ import { downloadBlob, buildDXF, printTiles } from './exports.js';
 import { STYLES, STYLE_NAMES, SL, MAT, EDGE, THICK, PITCH, SEAM_TIPS, LNAME, DEFAULTS, CONE_M, hasFlap as flapStyle, chainStyles, sliderFor, PARTS, partName, partsFor, leatherOf, isMixed, isCrochet, paletteOf, nearestColour, colourName, MIXES } from './data.js';
 import { sanitize } from './design.js';
 import { buildBag, disposeTree, resetLogos } from './bag3d.js';
-import { studioEnvironment, frameTop, STAND_TOP } from './studio.js';
+import { studioEnvironment, frameTop, STAND_TOP, GROUND_R, GROUND_Y, KEY, keyLight, RIM, dirOf, FLOOR_SHADE, groundUniforms, setGroundShadow, fadeGroundShadow } from './studio.js';
 import { frameTime, easeShare } from './motion.js';
 import { FINGER, CATCH, dotRad, topDotOut, nearestDot, cornerDot, sideDotY } from './dots.js';
 import { leatherThumbs, initLeathers, syncLeathers } from './leather-view.js';
@@ -39,29 +39,35 @@ const smooth=u=>u*u*(3-2*u);
 function init3D(){
  try{
   const view=$('view'),renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
-  renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;
+  renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.VSMShadowMap;renderer.shadowMap.autoUpdate=false; // a soft shadow, cast when the bag changes (recast)
   renderer.outputEncoding=THREE.sRGBEncoding;
   view.prepend(renderer.domElement);
-  // a shop's lightbox: a bright, even room (studio.js), a key light from the upper left front whose shadow is
-  // short and soft, and a nearer lamp beside it whose light falls off across the bag, so flat panels are not flat
+  // a photographer's studio: a dim room whose cards show in the leather (studio.js), and one lamp, the key, up to
+  // the left in front. It stands close, so its light falls off across the bag and a flat panel is not one flat tone,
+  // and it is broad, so its shadow is soft: the flap's on the front, the handles' on the lid, the bag's on the stand.
+  // build3D sets it for each bag (keyLight). A light from behind picks out the far edges, and lifts the back (RIM).
   const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(32,1,1,2000);
-  scene.add(new THREE.HemisphereLight(0xffffff,0xd9d0c4,0.12));
+  scene.add(new THREE.HemisphereLight(0xffffff,0xd9d0c4,0.08));
   scene.environment=studioEnvironment(renderer);renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=0.74;
-  const sun=new THREE.DirectionalLight(0xfffaf2,0.42);sun.position.set(-34,120,58);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.radius=6;
-  Object.assign(sun.shadow.camera,{left:-120,right:120,top:120,bottom:-120,far:400});sun.shadow.bias=-0.0004;sun.shadow.normalBias=0.02;scene.add(sun);
-  const lamp=new THREE.PointLight(0xfff4e6,0.75,560,2);lamp.position.set(-85,105,110);scene.add(lamp);
+  const sun=new THREE.SpotLight(0xfff6ea,1,0,KEY.cone*Math.PI/180,1,1);sun.castShadow=true;sun.shadow.mapSize.set(512,512);sun.shadow.radius=8;sun.shadow.focus=0.7;
+  sun.shadow.bias=-0.0006;sun.shadow.normalBias=0.03;scene.add(sun);scene.add(sun.target);
+  const rim=new THREE.DirectionalLight(0xffffff,RIM.light);rim.position.set(...dirOf(RIM.az,RIM.el).map(v=>v*100));scene.add(rim);
   // a light that looks where the camera looks, turned up as the bag opens, so the inside can be seen
   const head=new THREE.PointLight(0xfff6ea,0,0);cam.add(head);scene.add(cam);
-  const plinth=new THREE.Mesh(new THREE.CylinderGeometry(1,1,1,96),new THREE.MeshStandardMaterial({color:new THREE.Color('#fffaf1').convertSRGBToLinear(),roughness:0.92,envMapIntensity:0.95}));plinth.receiveShadow=true;scene.add(plinth);
-  const ground=new THREE.Mesh(new THREE.PlaneGeometry(900,900),new THREE.ShadowMaterial({opacity:.13}));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+  const plinth=new THREE.Mesh(new THREE.CylinderGeometry(1,1,1,96),new THREE.MeshStandardMaterial({color:new THREE.Color('#fffaf1').convertSRGBToLinear(),roughness:0.92,envMapIntensity:0.6}));plinth.receiveShadow=true;scene.add(plinth);
+  // the ground shows only the bag's shadow, as deep as the lamp's light is strong there: it fades away behind the bag (studio.js)
+  const floor=new THREE.ShadowMaterial({opacity:FLOOR_SHADE}),floorU=groundUniforms();floor.onBeforeCompile=sh=>fadeGroundShadow(sh,floorU);
+  const ground=new THREE.Mesh(new THREE.CircleGeometry(GROUND_R,64),floor);ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
   const ctr=new THREE.OrbitControls(cam,renderer.domElement);ctr.enableDamping=true;ctr.maxPolarAngle=Math.PI*0.5;ctr.minDistance=20;ctr.maxDistance=500;
   const group=new THREE.Group();scene.add(group);
   const hg=new THREE.Group();scene.add(hg);
-  R3={renderer,scene,cam,ctr,group,hg,sun,head,plinth,ground,refit:true,view:'three',open:0,openTo:0,fly:null,clear:1,stale:false}; // stale: the picture is to be drawn again (redraw); first when there is a bag
+  R3={renderer,scene,cam,ctr,group,hg,sun,head,plinth,ground,floorU,refit:true,view:'three',open:0,openTo:0,fly:null,clear:1,stale:false,cast:true}; // stale: the picture is to be drawn again (redraw), first when there is a bag; cast: and the shadow cast again (recast)
   ctr.addEventListener('start',()=>{R3.fly=null}); // taking hold of the view stops a camera move
   ctr.addEventListener('change',redraw); // the view turned by hand, or easing to rest after it
-  renderer.domElement.addEventListener('webglcontextrestored',redraw); // the graphics card given back to the page
-  const draw=()=>{R3.stale=false;renderer.render(scene,cam)};
+  // the graphics card given back to the page: three.js sends again what was made from numbers, but the two pictures
+  // this context drew went with the card, the room's light (asked for again) and the shadow (cast again)
+  renderer.domElement.addEventListener('webglcontextrestored',()=>{scene.environment=studioEnvironment(renderer);recast()});
+  const draw=()=>{R3.stale=false;renderer.shadowMap.needsUpdate=R3.cast;R3.cast=false;renderer.render(scene,cam)};
   // The toolbar lies over the foot of the picture: the picture is lifted by half the room it takes, so the bag
   // stands in the middle of what is left above it. Nothing else lies over the picture.
   let sized=''; // the width, height and clear band the picture was last sized for
@@ -85,7 +91,7 @@ function init3D(){
    if(R3.open!==R3.openTo&&R3.bag){
     const d=R3.openTo-R3.open,step=calm()?1:dt/1.15;
     R3.open=Math.abs(d)<=step?R3.openTo:R3.open+Math.sign(d)*step;
-    R3.bag.pose(R3.open);head.intensity=0.5*R3.open;redraw();
+    R3.bag.pose(R3.open);head.intensity=0.5*R3.open;recast();
     if(!R3.open)buildHandles(geo(st)); // shut again: the shape dots come back
    }
    if(R3.fly){const f=R3.fly;f.u=Math.min(1,f.u+(calm()?1:dt/0.9));const k=smooth(f.u);
@@ -99,12 +105,15 @@ function init3D(){
 // A link straight to the Inside tab (planner.html#tab=inside) is followed before there is a bag to open:
 // ask for the 3D picture to be drawn again: whatever changes what it shows calls this
 function redraw(){if(R3)R3.stale=true}
+// and for the bag's shadow to be cast again first: whatever changes the bag or moves it calls this. The shadow is a
+// picture of its own, a fifth of the work of a frame, and a turn of the view leaves it as it was.
+function recast(){if(R3){R3.cast=true;R3.stale=true}}
 // showTab sets this, and the bag opens as soon as it is built.
 let openFirst=false;
-// The bag itself is built by bag3d.js. Here: fit the camera and the sun's shadow to it, and place the drag handles.
+// The bag itself is built by bag3d.js. Here: fit the camera and the lamp to it, and place the drag handles.
 function build3D(){
  if(!R3)return;
- R3.bag=buildBag(st,R3.group);R3.strap=R3.bag.strapTop;redraw();
+ R3.bag=buildBag(st,R3.group);R3.strap=R3.bag.strapTop;recast();
  // the bag's extent, without the soft shadow round its base; and without a long shoulder strap, which the view
  // shows rising from the bag and then going out of the picture, so the bag fills the view
  const measure=(shutTop=null)=>{
@@ -118,10 +127,11 @@ function build3D(){
  const shut=measure();R3.bag.pose(1);const wide=measure(shut.top);R3.bag.pose(R3.open);
  R3.box=shut;R3.boxOpen=wide;
  // the plinth: a low round stand a little wider than the bag
- const pr=Math.ceil(shut.foot*0.52+4);R3.plinth.scale.set(pr,1.6,pr);R3.plinth.position.y=STAND_TOP-0.8;R3.ground.position.y=STAND_TOP-1.6; // its top a hair under the bag's base (studio.js)
- // the sun's shadow covers just the bag and its strap, so it stays sharp
- const far=Math.max(shut.whole.x,shut.whole.y,shut.whole.z,wide.whole.x,wide.whole.y,wide.whole.z),ext=Math.ceil((far*0.75+12)/5)*5,sc=R3.sun.shadow.camera;
- if(sc.right!==ext){Object.assign(sc,{left:-ext,right:ext,top:ext,bottom:-ext});sc.updateProjectionMatrix()}
+ const pr=Math.ceil(shut.foot*0.52+4);R3.plinth.scale.set(pr,1.6,pr);R3.plinth.position.y=STAND_TOP-0.8;R3.ground.position.y=GROUND_Y; // its top a hair under the bag's base (studio.js)
+ // the lamp: set for the closed bag's size, so every bag is lit alike (studio.js)
+ const k=keyLight([shut.cen.x,shut.cen.y,shut.cen.z],Math.max(shut.size.x,shut.size.y,shut.size.z)/2),sun=R3.sun;
+ sun.position.set(...k.position);sun.target.position.copy(shut.cen);sun.distance=k.distance;sun.decay=k.decay;sun.intensity=k.intensity;
+ sun.shadow.camera.near=k.near;sun.shadow.camera.updateProjectionMatrix();setGroundShadow(R3.floorU,k,[shut.cen.x,shut.cen.y,shut.cen.z]);
  if(R3.refit){R3.refit=false;camTo(R3.openTo?'inside':R3.view,false)}
  buildHandles(geo(st));
  openBtn();
@@ -154,7 +164,7 @@ function reshapeBtn(){$('vHandles').setAttribute('aria-pressed',!!R3&&R3.showH&&
 function setOpen(on){
  if(!R3||!R3.bag||!!R3.openTo===!!on)return;
  R3.openTo=on?1:0;
- if(calm()){R3.open=R3.openTo;R3.bag.pose(R3.open);R3.head.intensity=0.5*R3.open;redraw()}
+ if(calm()){R3.open=R3.openTo;R3.bag.pose(R3.open);R3.head.intensity=0.5*R3.open;recast()}
  camTo(on?'inside':R3.view);
  buildHandles(geo(st));openBtn();reshapeBtn();hint();
 }

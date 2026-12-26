@@ -64,6 +64,8 @@ function studio() {
     renderer.toneMappingExposure = 0.8;
     const scene = new THREE.Scene();
     scene.environment = studioEnvironment(renderer);
+    // given the graphics card back after it was taken from the page, the room's light is asked for again (studio.js)
+    renderer.domElement.addEventListener('webglcontextrestored', () => { scene.environment = studioEnvironment(renderer); });
     scene.add(new THREE.HemisphereLight(0xfff3e0, 0x3a281c, 0.35));
     const key = new THREE.DirectionalLight(0xfff6ea, 1.1);
     scene.add(key);

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { floorShade, FLOOR_DEPTH, frameTop, STAND_TOP, SHADOW_Y, sharedLighting, studioEnvironment } from '../src/studio.js';
+import { floorShade, FLOOR_DEPTH, frameTop, STAND_TOP, SHADOW_Y, sharedLighting, studioEnvironment, KEY, GROUND_R, GROUND_Y, keyLight, WALL, CARDS, SWEEPS, sweepShade, dirOf, RIM, FLOOR_SHADE, groundShadow, groundShade, groundUniforms, setGroundShadow, fadeGroundShadow } from '../src/studio.js';
 
 const mirrored = (deg) => floorShade(FLOOR_DEPTH / Math.tan((deg * Math.PI) / 180));
 
@@ -112,10 +112,275 @@ test('a context that asks again has its lighting made again: only another contex
   assert.equal(made.length, 2);
   assert.deepEqual(bag.log, []);
 });
+// A context asks again when the graphics card was taken from the page and given back: the picture it made went with
+// it. What it makes then is the lighting handed on from there, not the picture that is gone.
+test('asked again by the context that made the lighting, the new picture is the one copied for another context', () => {
+  const made = [], lighting = sharedLighting((r) => { const t = lightingTarget(); made.push(t); return t; }), bag = context(7), samples = context(0);
+  const first = lighting(bag), again = lighting(bag);
+  assert.equal(made.length, 2);
+  assert.equal(again, made[1].texture);
+  assert.notEqual(again, first);
+  const copy = lighting(samples);
+  assert.equal(made.length, 2, 'the second context still gets a copy');
+  assert.ok(copy.image.data.every((v) => v === 7));
+  assert.deepEqual(bag.log[0], ['bind', made[1]], 'read from the picture made last, not the one that went');
+});
+// When the page is given the graphics card back, three.js sets its own state up again and sends every picture that
+// was made from numbers the page still holds. The lighting is not one of those: the context drew it. So each of the
+// page's two contexts asks for its lighting again then; and the bag's shadow, another drawn picture, is cast again.
+test('given the graphics card back, the bag and the samples ask for their lighting again', () => {
+  const src = (f) => readFileSync(new URL('../src/' + f, import.meta.url), 'utf8');
+  assert.ok(src('main.js').includes("renderer.domElement.addEventListener('webglcontextrestored',()=>{scene.environment=studioEnvironment(renderer);recast()});"), 'the bag');
+  assert.ok(src('leather-view.js').includes("renderer.domElement.addEventListener('webglcontextrestored', () => { scene.environment = studioEnvironment(renderer); });"), 'the samples');
+});
 test('the bag and the samples take their lighting from the one shared studio', () => {
   assert.equal(typeof studioEnvironment, 'function');
   const src = (f) => readFileSync(new URL('../src/' + f, import.meta.url), 'utf8');
   assert.match(src('studio.js'), /export const studioEnvironment = sharedLighting\(/);
   assert.match(src('main.js'), /scene\.environment=studioEnvironment\(renderer\)/);
   assert.match(src('leather-view.js'), /scene\.environment = studioEnvironment\(renderer\)/);
+});
+
+// ---------- the key light ----------
+// One lamp lights the bag, up to the left in front of it, as near as a photographer sets a softbox: near enough that
+// its light falls off across the bag, so a flat panel is not one flat tone. Its place and its strength are worked
+// out from the bag's size, so a small pouch and a big tote are lit alike.
+const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+// the light a lamp throws on a point, as three.js works it out: its strength, fading to nothing at its reach
+const lit = (k, p) => k.intensity * Math.pow(Math.max(0, 1 - dist(k.position, p) / k.distance), k.decay);
+const SIZES = [5, 9, 13, 17, 25, 40];
+const middle = (r) => [0.4, 0.85 * r, -0.3];
+
+test('the key light stands up to the left in front of the bag, three of its half-sizes off and a little more', () => {
+  for (const r of SIZES) {
+    const cen = middle(r), k = keyLight(cen, r), d = dist(k.position, cen);
+    assert.ok(k.position[0] < cen[0] && k.position[1] > cen[1] && k.position[2] > cen[2], `left, above and in front (${r})`);
+    assert.ok(Math.abs(d - (3 * r + 10)) < 1e-9, `${d} from a bag of half-size ${r}`);
+    const up = (Math.asin((k.position[1] - cen[1]) / d) * 180) / Math.PI;
+    assert.ok(up > 40 && up < 60, `high enough that the shadow is short, low enough to light the front: ${up}°`);
+  }
+});
+
+test("the bag's middle is lit the same whatever its size", () => {
+  for (const r of SIZES) {
+    const cen = middle(r), k = keyLight(cen, r);
+    assert.ok(Math.abs(lit(k, cen) - KEY.light) < 1e-9, `${lit(k, cen)} on a bag of half-size ${r}`);
+  }
+});
+
+test('its light falls off across the bag: the corner nearest it is lit about twice as much as the farthest', () => {
+  for (const r of SIZES) {
+    const cen = middle(r), k = keyLight(cen, r), d = dist(k.position, cen), u = k.position.map((v, i) => (v - cen[i]) / d);
+    const near = cen.map((v, i) => v + r * u[i]), far = cen.map((v, i) => v - r * u[i]), ratio = lit(k, near) / lit(k, far);
+    assert.ok(ratio > 1.6 && ratio < 2.4, `${ratio.toFixed(2)} across a bag of half-size ${r}`);
+  }
+});
+
+// The shadow is drawn as far as the lamp's reach (three.js ends the shadow's picture there). Where that end crossed
+// the ground, the soft shadow drew a hairline across the floor behind the bag. So the reach lies beyond the ground
+// all the way round, and the fall-off across the bag is kept by a steeper decay instead of a short reach.
+test("the lamp's reach, where its shadow's picture ends, lies beyond the ground all the way round", () => {
+  assert.ok(GROUND_R >= 150, 'the ground takes the shadow of a strap held high: ' + GROUND_R);
+  assert.ok(GROUND_Y < STAND_TOP, 'the ground lies under the stand');
+  for (const r of SIZES) {
+    const cen = middle(r), k = keyLight(cen, r), d = dist(k.position, cen), axis = k.position.map((v, i) => (cen[i] - v) / d);
+    for (let i = 0; i < 72; i++) {
+      const a = (i / 72) * 2 * Math.PI, g = [GROUND_R * Math.sin(a), GROUND_Y, GROUND_R * Math.cos(a)];
+      const along = g.reduce((s, v, j) => s + (v - k.position[j]) * axis[j], 0);
+      assert.ok(along < k.distance - 5, `the ground's edge at ${Math.round((a * 180) / Math.PI)}° is ${along.toFixed(0)} along the lamp's line, its reach ${k.distance.toFixed(0)} (${r})`);
+    }
+  }
+});
+
+test("the shadow's picture starts in front of the bag, not inside it", () => {
+  for (const r of SIZES) {
+    const cen = middle(r), k = keyLight(cen, r);
+    let nearest = Infinity;
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) nearest = Math.min(nearest, dist(k.position, [cen[0] + sx * r, cen[1] + sy * r, cen[2] + sz * r]));
+    assert.ok(k.near > 0 && k.near < nearest, `starts ${k.near} from the lamp, the bag's nearest corner ${nearest.toFixed(1)} (${r})`);
+  }
+});
+
+// ---------- the room's cards ----------
+// What a flat panel shows of the room: the direction the line of sight bounces off it. The three-quarter view looks
+// from (0.55, 0.3, 0.8); azimuth is measured from the front (+z) towards the right (+x), elevation up from level.
+const bounce = (eye, at, n) => {
+  const v = eye.map((e, i) => e - at[i]), l = Math.hypot(...v), c = v.map((x) => x / l), k = 2 * (c[0] * n[0] + c[1] * n[1] + c[2] * n[2]), m = n.map((x, i) => k * x - c[i]);
+  return { az: (Math.atan2(m[0], m[2]) * 180) / Math.PI, el: (Math.atan2(m[1], Math.hypot(m[0], m[2])) * 180) / Math.PI };
+};
+const EYE = [0.55, 0.3, 0.8].map((v) => (v * 95) / Math.hypot(0.55, 0.3, 0.8)); // the camera, 95 from a bag some 26 wide
+const sweep = (name) => SWEEPS.find((s) => s.name === name), card = (name) => CARDS.find((c) => c.name === name);
+// whether a card, as wide and as high as it is from the middle of the room, takes in a direction
+const takesIn = (c, { az, el }) => {
+  const turn = ((az - c.az + 540) % 360) - 180;
+  return Math.abs(turn) <= (Math.atan(c.w / 2 / c.dist) * 180) / Math.PI && Math.abs(el - c.el) <= (Math.atan(c.h / 2 / c.dist) * 180) / Math.PI;
+};
+
+test("a sweep's brightness runs smoothly through its knots and stays between them", () => {
+  for (const s of SWEEPS) {
+    const vs = s.knots.map((k) => k[1]), lo = Math.min(...vs), hi = Math.max(...vs);
+    for (const [az, v] of s.knots) assert.ok(Math.abs(sweepShade(s, az) - v) < 1e-9, `${s.name} at ${az}°`);
+    assert.equal(sweepShade(s, s.knots[0][0] - 30), s.knots[0][1], 'as its first knot before it');
+    assert.equal(sweepShade(s, s.knots.at(-1)[0] + 30), s.knots.at(-1)[1], 'as its last knot after it');
+    for (let az = s.knots[0][0]; az <= s.knots.at(-1)[0]; az += 0.5) {
+      const v = sweepShade(s, az);
+      assert.ok(v >= lo - 1e-9 && v <= hi + 1e-9, `${s.name} at ${az}°: ${v}`);
+      assert.ok(Math.abs(sweepShade(s, az + 0.5) - v) < 0.12 * (hi - lo), `${s.name} has no step at ${az}°`);
+    }
+  }
+});
+
+test('a flat front seen from the three-quarter view mirrors a sweep that is bright at its left edge and dim at its right', () => {
+  const s = sweep('front'), left = bounce(EYE, [-13, 0, 0], [0, 0, 1]), right = bounce(EYE, [13, 0, 0], [0, 0, 1]);
+  for (const m of [left, right]) {
+    assert.ok(m.az > s.from && m.az < s.to, `the sweep reaches ${m.az.toFixed(1)}° round`);
+    assert.ok(m.el > s.low && m.el < s.high, `and ${m.el.toFixed(1)}° up`);
+    assert.ok(m.el > (Math.atan(-FLOOR_DEPTH / s.dist) * 180) / Math.PI, 'above where the floor hides the foot of the sweep');
+  }
+  assert.ok(sweepShade(s, left.az) > 3 * sweepShade(s, right.az), `${sweepShade(s, left.az).toFixed(2)} at the left edge, ${sweepShade(s, right.az).toFixed(2)} at the right`);
+  assert.ok(sweepShade(s, left.az) >= 1, 'bright enough to show as a sheen on a glazed leather');
+  assert.ok(sweepShade(s, right.az) <= 2 * WALL, 'and all but gone by the right edge');
+});
+
+test('the side of the bag mirrors a sweep of its own, dimmer than the front one: the side stays the shaded side', () => {
+  const s = sweep('side'), m = bounce(EYE, [0, 0, 0], [1, 0, 0]);
+  assert.ok(m.az > s.from && m.az < s.to && m.el > s.low && m.el < s.high, `${m.az.toFixed(1)}° round, ${m.el.toFixed(1)}° up`);
+  const most = (x) => Math.max(...x.knots.map((k) => k[1]));
+  assert.ok(most(s) < most(sweep('front')));
+});
+
+test('a flat top mirrors the dim card behind, so a glazed lid is not washed white', () => {
+  const m = bounce(EYE, [0, 0, 0], [0, 1, 0]), seen = CARDS.filter((c) => takesIn(c, m));
+  assert.deepEqual(seen.map((c) => c.name), ['back'], `${m.az.toFixed(1)}° round, ${m.el.toFixed(1)}° up`);
+  assert.ok(card('back').v <= 1 && card('back').v >= 3 * WALL);
+});
+
+test('the key card is the brightest thing in the room, and stands where the key light does', () => {
+  const k = card('key');
+  for (const c of CARDS) if (c !== k) assert.ok(k.v >= 3 * c.v, c.name);
+  for (const s of SWEEPS) for (const [, v] of s.knots) assert.ok(k.v >= 3 * v, s.name);
+  assert.ok(Math.abs(k.az - KEY.az) <= 10 && Math.abs(k.el - KEY.el) <= 10, 'the lamp and its reflection agree');
+});
+
+test('the walls are dim, so the cards show in what mirrors them, and no card lies low in front on the right', () => {
+  assert.ok(WALL <= 0.2);
+  for (const c of CARDS) assert.ok(c.v >= 3 * WALL, c.name);
+  // the samples are draped towards the viewer and mirror the room low in front, from far left to far right: a card
+  // there on the right washed a glazed sample pale down its right side, beside the highlight on its left
+  for (let az = 20; az <= 85; az += 5) for (const el of [-20, -10, 0]) {
+    assert.deepEqual(CARDS.filter((c) => takesIn(c, { az, el })).map((c) => c.name), [], `${az}° round, ${el}° up`);
+    for (const s of SWEEPS) assert.ok(!(az > s.from && az < s.to), s.name);
+  }
+});
+
+// Turned round, the bag shows its back, which the lamp does not reach. A second light, from behind, keeps it within
+// reading: how much a face whose normal is `n` gets of a light `az` round and `el` up, as a share of its strength.
+const facing = (n, az, el) => Math.max(0, dirOf(az, el).reduce((sum, v, i) => sum + v * n[i], 0));
+test('a light from behind lifts the back of the bag to between three and five tenths of what the lamp gives the front', () => {
+  const front = KEY.light * facing([0, 0, 1], KEY.az, KEY.el), back = RIM.light * facing([0, 0, -1], RIM.az, RIM.el);
+  assert.ok(back / front > 0.3 && back / front < 0.5, `the back gets ${(back / front).toFixed(2)} of the front`);
+  assert.equal(facing([0, 0, 1], RIM.az, RIM.el), 0, 'it adds nothing to the front, which keeps its shading');
+  assert.ok(RIM.el > 20 && RIM.el < 45, 'from above, so it picks out the far top edges too: ' + RIM.el);
+  assert.ok(dirOf(RIM.az, RIM.el)[0] < 0, "from the lamp's side: the right of the bag stays the shaded side");
+});
+
+// The ground shows nothing but the bag's shadow, so the shadow there stands for the lamp's light that the bag kept
+// from it: as deep as FLOOR_SHADE where the lamp lights the ground as it does under the bag's middle, and less where
+// its light is less. A lamp this close hardly lights the ground far behind the bag: left as deep there as beside the
+// bag, the shadow of a tall strap ran across the floor in two long streaks.
+const behind = (cen, d) => {
+  const u = dirOf(KEY.az, KEY.el), h = Math.hypot(u[0], u[2]);
+  return [cen[0] - (u[0] / h) * d, GROUND_Y, cen[2] - (u[2] / h) * d];
+};
+const BAGS = [[[0, 6, 0], 8], [[0, 8, 0], 12], [[0, 11, 0], 15], [[0, 15, 0], 17], [[0, 20, 0], 25]]; // middle, half-size
+test("the shadow on the ground is whole under the bag's middle and fades behind the bag, away from the lamp", () => {
+  for (const [cen, r] of BAGS) {
+    const g = groundShadow(keyLight(cen, r), cen), at = (d) => groundShade(g, behind(cen, d));
+    assert.equal(at(0), 1, 'whole under the middle');
+    for (let d = 0; d < GROUND_R; d += 2) assert.ok(at(d + 2) <= at(d) + 1e-12, `never deeper further behind (half-size ${r}, ${d} behind)`);
+    assert.ok(at(r) > 0.6 && at(r) < 0.8, `at the bag's back most of it is left (half-size ${r}: ${at(r).toFixed(2)})`);
+    assert.ok(at(3 * r) > 0.2 && at(3 * r) < 0.35, `the far end of a handle's shadow still reads (half-size ${r}: ${at(3 * r).toFixed(2)})`);
+    assert.ok(at(6 * r) < 0.08, `a tall strap's shadow, which runs far, is gone (half-size ${r}: ${at(6 * r).toFixed(3)})`);
+    assert.ok(at(GROUND_R) < 0.005, `and nothing is left at the ground's rim, which never shows (half-size ${r}: ${at(GROUND_R).toFixed(4)})`);
+  }
+});
+
+test('the shadow is never deeper than under the bag: towards the lamp, where the ground is lit more, it stays whole', () => {
+  const cen = [0, 11, 0], g = groundShadow(keyLight(cen, 15), cen);
+  assert.equal(groundShade(g, behind(cen, -10)), 1);
+  for (let d = -40; d <= 0; d += 5) assert.ok(groundShade(g, behind(cen, d)) <= 1, `${d}`);
+  assert.ok(g.ref > 0, 'the lamp does light the ground under the bag');
+});
+
+test('just past the stand the shadow is about as deep as it was when it was the same all over', () => {
+  // the stand's rim is between 1 and 1.5 half-sizes from the middle, and the shadow was 0.13 deep everywhere
+  for (const [cen, r] of BAGS) for (const rim of [1, 1.25, 1.5]) {
+    const deep = FLOOR_SHADE * groundShade(groundShadow(keyLight(cen, r), cen), behind(cen, rim * r));
+    assert.ok(Math.abs(deep - 0.13) < 0.025, `half-size ${r}, ${rim} of them behind: ${deep.toFixed(3)}`);
+  }
+});
+
+test("the lamp's cone takes in the whole bag: its edge is lit within a tenth of what the middle of the cone is", () => {
+  // three.js fades a spot's light smoothly from the middle of its cone to nothing at the cone's edge
+  const edge = Math.cos((KEY.cone * Math.PI) / 180);
+  for (const r of [8, 15, 25, 40]) {
+    const t = (Math.cos(Math.atan(r / (3 * r + 10))) - edge) / (1 - edge);
+    assert.ok(t * t * (3 - 2 * t) > 0.9, `half-size ${r}: ${(t * t * (3 - 2 * t)).toFixed(3)}`);
+  }
+});
+
+test("the ground's shader is three.js's own, with the shadow's depth multiplied by the lamp's light there", () => {
+  const sh = { vertexShader: THREE.ShaderLib.shadow.vertexShader, fragmentShader: THREE.ShaderLib.shadow.fragmentShader, uniforms: { opacity: { value: 1 } } };
+  const u = groundUniforms();
+  fadeGroundShadow(sh, u);
+  assert.ok(sh.fragmentShader.includes('opacity * ( 1.0 - getShadowMask() ) * min( keyLit, 1.0 )'), 'the depth is multiplied');
+  assert.ok(!sh.fragmentShader.includes('opacity * ( 1.0 - getShadowMask() ) )'), "three.js's own line is replaced");
+  assert.match(sh.vertexShader, /vGroundAt = \( modelMatrix \* vec4\( transformed, 1\.0 \) \)\.xyz;/);
+  // the same sum as groundShade: the cone, the fall-off with distance, and how squarely the light meets level ground
+  for (const part of ['smoothstep( keyCone, 1.0, dot( - keyDir, keyAim ) )', 'pow( clamp( 1.0 - keyFar / keyReach, 0.0, 1.0 ), keyFall )', 'max( keyDir.y, 0.0 ) / keyRef']) {
+    assert.ok(sh.fragmentShader.includes(part), part);
+  }
+  for (const name of ['keyAt', 'keyAim', 'keyCone', 'keyReach', 'keyFall', 'keyRef']) {
+    assert.equal(sh.uniforms[name], u[name], name + ' is the very value the script sets');
+    assert.match(sh.fragmentShader, new RegExp(`uniform (vec3|float) ${name};`));
+  }
+  assert.equal(sh.uniforms.opacity.value, 1, "three.js's own values stay");
+});
+
+test('where three.js’s shader no longer reads as it did, the edit says so rather than leave the shadow as deep all over', () => {
+  const plain = { vertexShader: 'void main() {}', fragmentShader: 'void main() {}', uniforms: {} };
+  assert.throws(() => fadeGroundShadow(plain, groundUniforms()), /shadow shader/);
+  const half = { vertexShader: THREE.ShaderLib.shadow.vertexShader, fragmentShader: 'void main() {}', uniforms: {} };
+  assert.throws(() => fadeGroundShadow(half, groundUniforms()), /shadow shader/);
+});
+
+test('the shader is given the lamp as it stands for the bag', () => {
+  const cen = [2, 11, -1], k = keyLight(cen, 15), u = groundUniforms();
+  setGroundShadow(u, k, cen);
+  assert.deepEqual(u.keyAt.value.toArray(), k.position);
+  const aim = u.keyAim.value.toArray();
+  assert.ok(Math.abs(Math.hypot(...aim) - 1) < 1e-9, 'which way it points, one long');
+  cen.forEach((v, i) => assert.ok(Math.abs(k.position[i] + aim[i] * (3 * 15 + 10) - v) < 1e-9, "at the bag's middle"));
+  assert.equal(u.keyReach.value, k.distance);
+  assert.equal(u.keyFall.value, k.decay);
+  assert.equal(u.keyCone.value, Math.cos((KEY.cone * Math.PI) / 180));
+  assert.equal(u.keyRef.value, groundShadow(k, cen).ref);
+});
+
+test('the script lights the bag with that lamp, soft-shadowed, and lays the ground it reaches', () => {
+  const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  assert.match(main, /renderer\.shadowMap\.type=THREE\.VSMShadowMap/);
+  assert.match(main, /new THREE\.CircleGeometry\(GROUND_R,/);
+  assert.match(main, /R3\.ground\.position\.y=GROUND_Y;/);
+  assert.match(main, /const k=keyLight\(\[shut\.cen\.x,shut\.cen\.y,shut\.cen\.z\],/);
+  for (const part of ['position', 'distance', 'decay', 'intensity', 'near']) assert.ok(main.includes('k.' + part), 'the lamp is given its ' + part);
+  assert.ok(main.includes('const rim=new THREE.DirectionalLight(0xffffff,RIM.light);rim.position.set(...dirOf(RIM.az,RIM.el).map(v=>v*100));'), 'and the light from behind is the studio\'s');
+  assert.ok(main.includes('new THREE.SpotLight(0xfff6ea,1,0,KEY.cone*Math.PI/180,1,1)'), "the lamp's cone is the studio's too");
+});
+
+test("the script fades the ground's shadow with the lamp's light, set again for each bag", () => {
+  const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  assert.ok(main.includes('new THREE.ShadowMaterial({opacity:FLOOR_SHADE})'), 'as deep as the studio says');
+  assert.match(main, /floor\.onBeforeCompile=sh=>fadeGroundShadow\(sh,floorU\)/);
+  assert.match(main, /setGroundShadow\(R3\.floorU,k,\[shut\.cen\.x,shut\.cen\.y,shut\.cen\.z\]\)/);
 });

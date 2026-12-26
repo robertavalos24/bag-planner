@@ -20,25 +20,44 @@ function body(from) {
 
 test('the loop draws only when a frame was asked for, and not while the samples lie over the picture', () => {
   assert.equal(src.split('renderer.render(').length - 1, 1, 'the picture is drawn in one place');
-  assert.match(src, /const draw=\(\)=>\{R3\.stale=false;renderer\.render\(scene,cam\)\}/);
+  assert.match(src, /const draw=\(\)=>\{R3\.stale=false;[^}]*renderer\.render\(scene,cam\)\}/);
   const loop = body('const loop=now=>');
   assert.match(loop, /if\(R3\.stale&&!R3\.paused\)draw\(\)/);
   // the bag opening or shutting, and the camera gliding to a view, ask for one at every step
-  assert.ok((loop.match(/redraw\(\)/g) || []).length >= 2, 'both moves ask for frames');
+  assert.ok((loop.match(/redraw\(\)|recast\(\)/g) || []).length >= 2, 'both moves ask for frames');
 });
 
 test('everything that changes the picture asks for a frame', () => {
   assert.match(src, /function redraw\(\)\{if\(R3\)R3\.stale=true\}/);
   // nothing is drawn until the first bag asks: the bare stand is never shown on its own
-  assert.match(src, /clear:1,stale:false\}/);
+  assert.match(src, /clear:1,stale:false,/);
   // a new bag, a new view, the bag set open or shut at once, the shape dots shown or hidden
-  for (const name of ['function build3D()', 'function camTo(', 'function setOpen(', 'function buildHandles(']) assert.match(body(name), /redraw\(\)/, name);
+  for (const name of ['function build3D()', 'function camTo(', 'function setOpen(', 'function buildHandles(']) assert.match(body(name), /redraw\(\)|recast\(\)/, name);
   // the view turned by hand, and its easing to rest
   assert.match(src, /ctr\.addEventListener\('change',redraw\)/);
   // the samples closing over a bag that changed under them; the graphics card given back; the page shown again
   assert.match(src, /pause:on=>\{if\(R3\)\{R3\.paused=on;redraw\(\)\}\}/);
-  assert.match(src, /addEventListener\('webglcontextrestored',redraw\)/);
+  assert.match(src, /addEventListener\('webglcontextrestored',\(\)=>\{[^}]*recast\(\)\}\)/);
   assert.match(src, /addEventListener\('visibilitychange',redraw\)/);
+});
+
+// The bag's shadow is a picture of its own, taken from the lamp, and a soft one takes a third of the work of a
+// frame. It changes when the bag does, not when the view turns: so it is taken again for a new bag, for a bag
+// opening or shutting, and when the graphics card is given back (its pictures went with it), and kept otherwise.
+// Turning the bag by hand is then quicker than it was with the old hard-edged shadow.
+test('the shadow is cast again only when the bag changes, and kept while the view turns', () => {
+  assert.match(src, /renderer\.shadowMap\.autoUpdate=false/, 'three.js is not left to cast it on every frame');
+  assert.match(src, /function recast\(\)\{if\(R3\)\{R3\.cast=true;R3\.stale=true\}\}/, 'asking for a new shadow asks for a frame too');
+  assert.match(src, /const draw=\(\)=>\{R3\.stale=false;renderer\.shadowMap\.needsUpdate=R3\.cast;R3\.cast=false;renderer\.render\(scene,cam\)\}/);
+  assert.match(src, /clear:1,stale:false,cast:true\}/, 'the first picture casts it');
+  // a new bag, and its lamp moved to suit it; the bag set open or shut at once; each step of its opening
+  for (const name of ['function build3D()', 'function setOpen(']) assert.match(body(name), /recast\(\)/, name);
+  const loop = body('const loop=now=>');
+  assert.match(loop, /R3\.bag\.pose\(R3\.open\);[^;]*;recast\(\)/, 'each step of the bag opening');
+  // the camera gliding, the view turned by hand, a named view, the shape dots: the shadow stays as it is
+  assert.match(loop, /lerpVectors\(f\.t0,f\.t1,k\);redraw\(\)/);
+  assert.match(src, /ctr\.addEventListener\('change',redraw\)/);
+  for (const name of ['function camTo(', 'function buildHandles(']) assert.doesNotMatch(body(name), /recast\(\)/, name);
 });
 
 // A new size wipes the picture, and the frame's turn to draw has passed by then (the browser tells of a new size
