@@ -9,12 +9,36 @@ import { buildBag } from '../src/bag3d.js';
 import { sanitize } from '../src/design.js';
 import { geo } from '../src/pattern.js';
 import { EXPOSURE, KEY, dirOf } from '../src/studio.js';
+import { slump } from '../src/slouch.js';
+import { undo } from './support/as-cut.js';
 
-function build(design) {
+// The bag as it stands: a soft one has settled (src/slouch.js).
+function standing(design) {
   const st = sanitize(design), group = new THREE.Group(), bag = buildBag(st, group);
   group.updateMatrixWorld(true);
   return { st, g: geo(st), group, bag };
 }
+// The bag as it is cut and sewn: a soft one is taken back from where it settled, so what is said here of a bag's
+// making holds whatever it is made of.
+function build(design) {
+  const b = standing(design);
+  if (b.bag.slouch) {
+    const back = undo(b.bag.slouch);
+    slump(b.group, back);
+    if (b.bag.strapTop) b.bag.strapTop.fromArray(back.at(...b.bag.strapTop.toArray()));
+    b.group.updateMatrixWorld(true);
+  }
+  return b;
+}
+// points sorted into rows by height, from the lowest row up, each row in the order its points were given (a bag
+// taken back from where it settled is as cut to within a hair, not to the last digit)
+const byHeight = (pts, hair = 0.004) => {
+  const floors = [];
+  for (const y of pts.map((p) => p[1]).sort((a, b) => a - b)) if (!floors.length || y - floors.at(-1)[1] > hair) floors.push([y, y]); else floors.at(-1)[1] = y;
+  const rows = floors.map(() => []);
+  for (const p of pts) rows[floors.findIndex(([, top]) => p[1] <= top + 1e-9)].push(p);
+  return rows;
+};
 const meshes = (group) => { const out = []; group.traverse((o) => { if (o.isMesh) out.push(o); }); return out; };
 const named = (group, name) => meshes(group).filter((m) => m.name === name);
 const points = (geom) => { const p = geom.attributes.position, out = []; for (let i = 0; i < p.count; i++) out.push([p.getX(i), p.getY(i), p.getZ(i)]); return out; };
@@ -31,9 +55,7 @@ function panel(group, side, g) {
     if (high > 0.8 * g.H && (!best || wide > best.wide)) best = { wide, pts };
   }
   assert.ok(best, 'the bag has a panel on that face');
-  const rows = new Map();
-  for (const [x, y, z] of best.pts) { const k = y.toFixed(5); if (!rows.has(k)) rows.set(k, []); rows.get(k).push([x, y, side * z]); }
-  return [...rows.values()].map((r) => r.sort((a, b) => a[0] - b[0])).sort((a, b) => a[0][1] - b[0][1]);
+  return byHeight(best.pts.map(([x, y, z]) => [x, y, side * z])).map((r) => r.sort((a, b) => a[0] - b[0]));
 }
 // how far a panel is from the same either side of its middle: nothing for a plain bow, which is even
 const uneven = (rows) => Math.max(...rows.map((r) => Math.max(...r.map((p, i) => Math.abs(p[2] - r[r.length - 1 - i][2])))));
@@ -64,17 +86,16 @@ test('the front and the back of a bag wander a little between their seams, each 
 test("a bucket's wall wanders too, and still meets its base, its rim and itself", () => {
   const { group, g } = build({ style: 'bucket' });
   // the wall: the piece that is a ring at every height, from the base to the rim
-  const wall = meshes(group).map((m) => points(m.geometry)).filter((pts) => { const ys = pts.map((p) => p[1]); return pts.length > 500 && Math.abs(Math.min(...ys)) < 1e-6 && Math.abs(Math.max(...ys) - g.H) < 1e-6; }).sort((a, b) => b.length - a.length)[0];
+  const wall = meshes(group).map((m) => points(m.geometry)).filter((pts) => { const ys = pts.map((p) => p[1]); return pts.length > 500 && Math.abs(Math.min(...ys)) < 1e-4 && Math.abs(Math.max(...ys) - g.H) < 1e-4; }).sort((a, b) => b.length - a.length)[0];
   assert.ok(wall, 'the bucket has a wall');
-  const rows = new Map();
-  for (const p of wall) { const k = p[1].toFixed(5); if (!rows.has(k)) rows.set(k, []); rows.get(k).push(Math.hypot(p[0], p[2])); }
-  const rings = [...rows.entries()].sort((a, b) => a[0] - b[0]).map(([, r]) => r), spread = (r) => Math.max(...r) - Math.min(...r);
+  // (its points keep the order they were made in: round each ring from the back seam to the back seam)
+  const rings = byHeight(wall).map((r) => r.map((p) => Math.hypot(p[0], p[2]))), spread = (r) => Math.max(...r) - Math.min(...r);
   assert.ok(rings.length >= 12, 'in enough rows to show a wave from base to rim: ' + rings.length);
-  assert.ok(spread(rings[0]) < 1e-6 && Math.abs(rings[0][0] - g.W / 2) < 1e-6, 'round at the base');
-  assert.ok(spread(rings.at(-1)) < 1e-6 && Math.abs(rings.at(-1)[0] - g.Wt / 2) < 1e-6, 'round at the rim');
+  assert.ok(spread(rings[0]) < 1e-4 && Math.abs(rings[0][0] - g.W / 2) < 1e-4, 'round at the base');
+  assert.ok(spread(rings.at(-1)) < 1e-4 && Math.abs(rings.at(-1)[0] - g.Wt / 2) < 1e-4, 'round at the rim');
   const mid = rings[Math.floor(rings.length / 2)];
   assert.ok(spread(mid) > 0.05 && spread(mid) < 0.6, 'half way up it wanders, slightly: ' + spread(mid));
-  for (const r of rings) assert.ok(Math.abs(r[0] - r.at(-1)) < 1e-6, 'and it joins up at the back seam');
+  for (const r of rings) assert.ok(Math.abs(r[0] - r.at(-1)) < 1e-4, 'and it joins up at the back seam');
 });
 
 // ---------- the lid and the flap: one sheet of leather ----------
@@ -406,6 +427,148 @@ test('bobbles on a bobble-stitch flap stand on the level lid and on the hanging 
 });
 
 const colours = (m) => Array.from(m.geometry.attributes.color.array);
+/* ---------- a soft bag settles as it stands ---------- */
+const SOFT_TOTE = { style: 'tote', ltype: 'tumbled', lcol: '#7a4a2a' };
+// every piece of a bag, in the order it was built, with where each of its points is in the bag's own coordinates
+const pieces = (group) => {
+  group.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(group.matrixWorld).invert(), out = [];
+  group.traverse((o) => {
+    if (!o.isMesh) return;
+    const m = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), v = new THREE.Vector3(), i4 = new THREE.Matrix4(), pts = [];
+    if (o.isInstancedMesh) for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, i4); pts.push(v.setFromMatrixPosition(i4).applyMatrix4(m).toArray()); }
+    else { const p = o.geometry.attributes.position; for (let i = 0; i < p.count; i++) pts.push(v.fromBufferAttribute(p, i).applyMatrix4(m).toArray()); }
+    out.push({ o, pts, at: v.setFromMatrixPosition(m).toArray(), own: Array.from(o.isInstancedMesh ? [] : o.geometry.attributes.position.array) });
+  });
+  return out;
+};
+const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+test('a bag of soft leather with an open top settles as it stands; a firm one, a flap bag and a pouch stand as they are cut', () => {
+  for (const design of [SOFT_TOTE, { style: 'tote' }, { style: 'box', ltype: 'suede' }, { style: 'bucket', ltype: 'suede' }, { style: 'tote', ltype: 'rib' }, { style: 'tote', ltype: 'box', sidesT: 'tumbled' }]) {
+    const { bag } = standing(design);
+    assert.ok(bag.slouch && typeof bag.slouch.at === 'function', JSON.stringify(design) + ' settles');
+  }
+  for (const design of [{ style: 'tote', ltype: 'box' }, { style: 'bucket', ltype: 'vegtan' }, { style: 'box', ltype: 'croc' }, { style: 'crossbody', ltype: 'tumbled' }, { style: 'tophandle', ltype: 'suede' }, { style: 'twohandle', ltype: 'tumbled' }, { style: 'pouch', ltype: 'tumbled' }]) {
+    assert.equal(standing(design).bag.slouch, null, JSON.stringify(design) + ' stands as cut');
+  }
+  // a thin leather's bag settles further than a thick one's
+  const thin = standing({ ...SOFT_TOTE, thick: 1 }).bag.slouch, thick = standing({ ...SOFT_TOTE, thick: 3.2 }).bag.slouch;
+  assert.ok(-(thin.at(0, 32, 6)[1] - 32) > 1.5 * -(thick.at(0, 32, 6)[1] - 32), 'thin dips further than thick');
+});
+
+test("a soft tote's top edge dips between its corners and its mouth parts; a firm leather's is straight", () => {
+  const edge = (design) => {
+    const { group, g } = standing(design), rows = [];
+    // the rim: the painted edge round the mouth, which runs at the height of the bag all round as it is cut
+    for (const m of meshes(group)) { const pts = points(m.geometry), ys = pts.map((p) => p[1]); if (!m.name && m.parent === group && Math.min(...ys) > g.H - 2.5 && Math.max(...ys) < g.H + 0.5 && Math.max(...pts.map((p) => p[0])) - Math.min(...pts.map((p) => p[0])) > 0.9 * g.Wt) rows.push(pts); }
+    assert.ok(rows.length >= 1, 'the bag has a rim');
+    const rim = rows.sort((a, b) => b.length - a.length)[0], front = rim.filter((p) => p[2] > 0);
+    const near = (x) => front.filter((p) => Math.abs(p[0] - x) < 0.6), top = (ps) => Math.max(...ps.map((p) => p[1])), out = (ps) => Math.max(...ps.map((p) => p[2]));
+    return { dip: top(near(g.Wt / 2 - 0.8)) - top(near(0)), part: out(near(0)) - out(near(g.Wt / 2 - 0.8)), g };
+  };
+  const soft = edge(SOFT_TOTE), firm = edge({ style: 'tote', ltype: 'box' }), mid = edge({ style: 'tote' });
+  assert.ok(soft.dip > 0.5 && soft.dip < 1.6, 'tumbled: the middle of the front edge is lower than its ends by ' + soft.dip);
+  assert.ok(soft.part > 0.4 && soft.part < 2.2, 'and stands further out by ' + soft.part);
+  assert.ok(Math.abs(firm.dip) < 0.02 && Math.abs(firm.part) < 0.05, `box calf: straight (${firm.dip}, ${firm.part})`);
+  assert.ok(mid.dip > 0.1 && mid.dip < 0.6 * soft.dip, 'pebbled: a little, well short of tumbled: ' + mid.dip);
+});
+
+test('everything on the bag settles with it, once: each point of leather, each stitch and each fitting is where the move takes the spot it was built on', () => {
+  for (const design of [SOFT_TOTE, { style: 'tote', ltype: 'bobble', lining: 'none' }, { style: 'box', ltype: 'suede', chain: 'chain', pocket: 'zip' }, { style: 'bucket', ltype: 'suede', pocket: 'slip' }, { style: 'tote', ltype: 'tumbled', TR: 6, quilt: 4 }]) {
+    const cut = pieces(build(design).group), now = standing(design), stood = pieces(now.group), at = now.bag.slouch.at, name = JSON.stringify(design);
+    assert.equal(cut.length, stood.length, name + ': the same pieces');
+    let moved = 0, soft = 0, whole = 0, many = 0;
+    stood.forEach((s, k) => {
+      const c = cut[k];
+      assert.equal(s.pts.length, c.pts.length, name + ': piece ' + k);
+      if (s.o.isInstancedMesh) {
+        many++;
+        s.pts.forEach((p, i) => { const d = far(p, at(...c.pts[i])); assert.ok(d < 2e-4, `${name}: ${s.o.name || 'piece ' + k}, one of many, is ${d} from where its spot went`); if (far(p, c.pts[i]) > 0.05) moved++; });
+      } else if (s.own.some((v, i) => Math.abs(v - c.own[i]) > 1e-6)) {
+        // leather: every point of it
+        soft++;
+        s.pts.forEach((p, i) => { const d = far(p, at(...c.pts[i])); assert.ok(d < 2e-4, `${name}: ${s.o.name || 'piece ' + k} at ${c.pts[i].map((v) => v.toFixed(2))} is ${d} from where the move takes it`); if (far(p, c.pts[i]) > 0.05) moved++; });
+      } else {
+        // carried whole, or not moved at all: it stands where its spot went, and no point of it is far from where
+        // the move would have taken that point (it is small, and the move changes slowly)
+        whole++;
+        const d = far(s.at, at(...c.at));
+        assert.ok(d < 2e-4, `${name}: ${s.o.name || 'piece ' + k} stands ${d} from where its spot went`);
+        s.pts.forEach((p, i) => assert.ok(far(p, at(...c.pts[i])) < 0.12, `${name}: ${s.o.name || 'piece ' + k} is carried with the leather under it`));
+      }
+    });
+    assert.ok(soft > 10 && many >= 1 && whole >= 1, `${name}: leather (${soft}), pieces drawn many times (${many}) and whole ones (${whole})`);
+    assert.ok(moved > 500, name + ': and it has settled: ' + moved + ' points moved');
+  }
+});
+
+test('a bag that settles is meshed finely enough across to follow its edge, however wide it is; one that stands as cut is not made finer', () => {
+  const wide = { style: 'tote', W: 60, H: 40, D: 20, lcol: '#7a4a2a' };
+  const cells = (b, side) => { const top = panel(b.group, side, b.g).at(-1); return { n: top.length - 1, widest: Math.max(...top.slice(1).map((p, i) => p[0] - top[i][0])) }; };
+  const soft = build({ ...wide, ltype: 'tumbled' }), firm = build({ ...wide, ltype: 'box' });
+  for (const side of [1, -1]) {
+    const c = cells(soft, side);
+    assert.ok(c.widest < 1.05, `a soft bag 60 cm wide: no cell of its ${side > 0 ? 'front' : 'back'} is wider than a centimetre (${c.widest.toFixed(2)}, in ${c.n})`);
+    assert.equal(cells(firm, side).n, 36, 'a firm one keeps the grid it had');
+  }
+  // and a bag of the usual width keeps its grid too: its cells are a centimetre already
+  assert.equal(cells(build(SOFT_TOTE), 1).n, 36);
+});
+
+test("a tote's handles still fall outwards about where they are held: as they turn, their ends stay on the ends sewn to the bag", () => {
+  const mid = (pts) => pts.reduce((m, p) => [m[0] + p[0] / pts.length, m[1] + p[1] / pts.length, m[2] + p[2] / pts.length], [0, 0, 0]);
+  // The arches turn on hinges; the ends they join lie on the panels. Read off the bag as cut, shut: for each sewn
+  // end, the points of its top, and the points of the arch's end that stands on it.
+  const meeting = (b) => {
+    b.bag.pose(0);
+    const ps = pieces(b.group), hung = [], pairs = [];
+    ps.forEach((piece, k) => {
+      if (piece.o.isInstancedMesh || piece.o.name) return;
+      for (let o = piece.o.parent; o && o !== b.group; o = o.parent) if (o.userData.hinge) { hung.push(k); return; }
+    });
+    ps.forEach((piece, k) => {
+      if (piece.o.isInstancedMesh || piece.o.name || piece.o.parent !== b.group) return;
+      const ys = piece.pts.map((p) => p[1]), xs = piece.pts.map((p) => p[0]), top = Math.max(...ys);
+      if (!(top > b.g.H - 0.2 && top < b.g.H + 0.2 && Math.min(...ys) > b.g.H - 6 && Math.min(...ys) < b.g.H - 2 && Math.max(...xs) - Math.min(...xs) < 4)) return;
+      const end = piece.pts.map((t, i) => (t[1] > top - 0.08 ? i : -1)).filter((i) => i >= 0), at = mid(end.map((i) => piece.pts[i]));
+      // the arch on the same side of the bag, and the points of it that stand on this end
+      const arch = hung.find((h) => ps[h].pts[0][2] * at[2] > 0), foot = ps[arch].pts.map((t, i) => (t[1] < top + 0.04 && Math.abs(t[0] - at[0]) < 2 ? i : -1)).filter((i) => i >= 0);
+      assert.ok(end.length >= 4 && foot.length >= 4, `the top of a sewn end (${end.length} points) and the end of the arch on it (${foot.length})`);
+      pairs.push({ k, end, arch, foot });
+    });
+    assert.ok(hung.length === 2 && pairs.length === 4, `two arches (${hung.length}) and four sewn ends (${pairs.length})`);
+    return pairs;
+  };
+  // how far the middle of an arch's end is from the middle of the top of its sewn end, at the worst
+  const gap = (b, v, pairs) => {
+    b.bag.pose(v);
+    const ps = pieces(b.group);
+    return Math.max(...pairs.map(({ k, end, arch, foot }) => far(mid(end.map((i) => ps[k].pts[i])), mid(foot.map((i) => ps[arch].pts[i])))));
+  };
+  for (const design of [SOFT_TOTE, { style: 'box', ltype: 'suede' }]) {
+    const cut = build(design), now = standing(design), where = meeting(cut), rest = gap(cut, 0, where);
+    assert.ok(rest < 0.4, 'as cut, an arch stands on its sewn ends: ' + rest);
+    for (const v of [0, 0.4, 1]) {
+      const was = gap(cut, v, where), is = gap(now, v, where);
+      assert.ok(was < rest + 0.05, `as cut at ${v}: ${was}`);
+      assert.ok(Math.abs(is - was) < (v ? 0.06 : 0.01), `${JSON.stringify(design)} at ${v}: a handle's end is ${is} from its sewn end (as cut: ${was})`);
+    }
+  }
+});
+
+test('the top of the handle, where its dot stands, settles with the handle', () => {
+  // the same tote in a firm leather stands as cut: its handle's top is where the soft one's was built
+  const firm = standing({ ...SOFT_TOTE, ltype: 'box' }), now = standing(SOFT_TOTE), built = firm.bag.strapTop.toArray(), want = now.bag.slouch.at(...built);
+  assert.equal(firm.bag.slouch, null);
+  assert.ok(far(want, built) > 0.2, 'the top of the handle has moved in settling, by ' + far(want, built));
+  assert.ok(far(now.bag.strapTop.toArray(), want) < 1e-6, 'and the strap dot is on the settled handle');
+  // and the handle is there: the dot is on the middle line of the strap, half the strap's width from its edges
+  const arch = pieces(now.group).filter((piece) => { for (let o = piece.o.parent; o && o !== now.group; o = o.parent) if (o.userData.hinge) return true; return false; }).flatMap((piece) => piece.pts);
+  const near = Math.min(...arch.map((p) => far(p, now.bag.strapTop.toArray())));
+  assert.ok(near > 0.5 && near < 1.6, 'the dot stands on the handle: ' + near + ' from its nearest edge');
+});
+
 test('a flap throws a band of shade on the front beside its edge, and the band clears as the bag opens', () => {
   for (const design of [{ style: 'tophandle' }, { style: 'crossbody' }, { style: 'twohandle', TR: 6 }]) {
     const { group, g, bag } = build(design), [band, ...more] = named(group, 'flap shade');

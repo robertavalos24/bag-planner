@@ -6,7 +6,7 @@ import { sanitize } from './design.js';
 import { buildBag, disposeTree, resetLogos } from './bag3d.js';
 import { studioEnvironment, frameTop, STAND_TOP, GROUND_R, GROUND_Y, KEY, keyLight, RIM, dirOf, FLOOR_SHADE, groundUniforms, setGroundShadow, fadeGroundShadow, EXPOSURE, AMBIENT, HEAD } from './studio.js';
 import { frameTime, easeShare } from './motion.js';
-import { FINGER, CATCH, dotRad, topDotOut, nearestDot, cornerDot, sideDotY } from './dots.js';
+import { FINGER, CATCH, dotRad, topDotOut, nearestDot, cornerDot, sideDotY, settledDot } from './dots.js';
 import { leatherThumbs, initLeathers, syncLeathers } from './leather-view.js';
 import { fadingHint } from './hint.js';
 import { setupInstall, keepOffline } from './app-shell.js';
@@ -202,6 +202,9 @@ function handleDefs(g,rad){
   }
  }
  if(R3.strap)hs.push({k:'L',p:R3.strap.clone(),a:V(0,1,0),rel:1,f:(p,p0)=>g.L+(p.y-p0.y)*2.2});
+ // a soft bag has settled as it stands: each dot stands where its spot of the bag now is (dots.js; the strap's is given there)
+ const warp=R3.bag&&R3.bag.slouch;
+ for(const h of hs)if(!h.rel){const s=settledDot(h.p.toArray(),warp);h.p.fromArray(s.p);h.off=V(...s.off)}
  return hs;
 }
 // how far the top can round depends on the bag's other sizes, so it stops where the bag's curve does
@@ -645,7 +648,7 @@ if(R3){
   if(!dragging){if(e.pointerType==='mouse'){const o=hit(e);view.style.cursor=o?'grab':'';if(o)showTip(e,o.userData.k);else tip.style.display='none'}return}
   aim(e);const q=new THREE.Vector3();if(!ray.ray.intersectPlane(dragging.plane,q))return;
   const {h,p0}=dragging,proj=p0.clone().addScaledVector(h.a,q.clone().sub(p0).dot(h.a));
-  const rg=rangeOf(h.k);let v=h.rel?dragging.v0+(proj.y-p0.y)*2.2:h.f(proj,p0);
+  const rg=rangeOf(h.k);let v=h.rel?dragging.v0+(proj.y-p0.y)*2.2:h.f(proj.clone().sub(h.off),p0);
   v=Math.round(Math.min(rg.max,Math.max(rg.min,v))/rg.st)*rg.st;v=+v.toFixed(2);
   if(v!==st[h.k]){st[h.k]=v;update()}showTip(e,h.k);
  });

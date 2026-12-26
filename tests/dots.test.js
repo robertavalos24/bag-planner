@@ -3,7 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CATCH, FINGER, dotRad, topDotOut, nearestDot, cornerDot, sideDotY } from '../src/dots.js';
+import { CATCH, FINGER, dotRad, topDotOut, nearestDot, cornerDot, sideDotY, settledDot } from '../src/dots.js';
+import { slouch } from '../src/slouch.js';
 
 const src = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
 
@@ -87,7 +88,7 @@ test('a finger reaches further than a small dot', () => {
 });
 
 test('the planner sizes, places and catches its dots with these', () => {
-  assert.match(src, /import \{ FINGER, CATCH, dotRad, topDotOut, nearestDot, cornerDot, sideDotY \} from '\.\/dots\.js';/);
+  assert.match(src, /import \{ FINGER, CATCH, dotRad, topDotOut, nearestDot, cornerDot, sideDotY, settledDot \} from '\.\/dots\.js';/);
   assert.match(src, /c=cornerDot\(g\.Wt\/2,g\.H,g\.topR,out\);hs\.push\(\{k:'TR',/);
   // the width's dot on the side, and what a place on the side says the width at the base is
   assert.match(src, /yw=sideDotY\(g\.R,out,ys\),kw=1\+\(g\.Wt\/g\.W-1\)\*yw\/g\.H;hs\.push\(\{k:'W',p:V\(g\.W\*kw\/2,yw,0\),a:V\(1,0,0\),f:p=>2\*p\.x\/kw\}\)/);
@@ -99,4 +100,23 @@ test('the planner sizes, places and catches its dots with these', () => {
   // the dot under a pointer is chosen on screen, a finger reaching further than a mouse
   assert.match(src, /nearestDot\(at,[^)]*e\.pointerType==='mouse'\?0:FINGER\)/);
   assert.doesNotMatch(src, /intersectObjects/, 'no longer the first catch area along the line of sight');
+});
+
+// A soft bag settles as it stands (slouch.js): its top edge dips. A dot stands on the bag as it stands.
+test('on a soft bag that has settled, a dot stands where its spot of the bag now is, and remembers how far that went', () => {
+  const warp = slouch({ W: 36, Wt: 36, H: 32, D: 12, slack: 1 }), height = settledDot([0, 32, 6], warp), want = warp.at(0, 32, 6);
+  assert.deepEqual(height.p, want, "the height's dot is on the dipped edge");
+  assert.ok(height.off[1] < -0.5 && height.off[2] > 0.3, 'which went down and out: ' + height.off);
+  for (let k = 0; k < 3; k++) assert.ok(Math.abs(height.p[k] - height.off[k] - [0, 32, 6][k]) < 1e-12, 'less how far it went, it is the spot on the bag as cut');
+  // a dot on the base, which does not move, stays
+  assert.deepEqual(settledDot([14, 0, 6], warp), { p: [14, 0, 6], off: [0, 0, 0] });
+  // and on a bag that stands as cut, every dot stays
+  assert.deepEqual(settledDot([0, 32, 6], null), { p: [0, 32, 6], off: [0, 0, 0] });
+});
+
+test('the planner stands its dots on the settled bag, and reads a drag on the bag as cut', () => {
+  // every dot but the strap's (which is given where the strap now is, and is dragged by how far it moves)
+  assert.match(src, /const warp=R3\.bag&&R3\.bag\.slouch;\s*for\(const h of hs\)if\(!h\.rel\)\{const s=settledDot\(h\.p\.toArray\(\),warp\);h\.p\.fromArray\(s\.p\);h\.off=V\(\.\.\.s\.off\)\}/);
+  // the place a dot is dragged to stands for the place on the bag as cut: less how far its spot went in settling
+  assert.match(src, /h\.rel\?dragging\.v0\+\(proj\.y-p0\.y\)\*2\.2:h\.f\(proj\.clone\(\)\.sub\(h\.off\),p0\)/);
 });

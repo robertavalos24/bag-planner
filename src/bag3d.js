@@ -4,7 +4,7 @@
 // and wander a little across that bow, as leather does; a flap throws a band of shade on the front beside its edge,
 // and fittings stand in a patch of shade; seams and cut edges are rounded, painted beads; the back runs on over a
 // fold into the lid and over a soft roll into the flap, one sheet of leather that bends as the bag opens (pliable.js),
-// with its fittings riding on it; inside are the lining, the maker's label and the pocket; handles are wrapped round rings held by leather loops; the twist-lock has a turn piece that passes
+// with its fittings riding on it; a bag of soft leather with an open top settles as it stands (slouch.js); inside are the lining, the maker's label and the pocket; handles are wrapped round rings held by leather loops; the twist-lock has a turn piece that passes
 // through a slotted plate; stitches are plump, slanted thread; and the bag sits in its own soft contact shadow.
 // A part can be leather (its grain, shine and clear coat) or crochet (thick, soft-edged and unstitched), from
 // the same materials as the samples; the bobbles of bobble stitch stand on their pieces as shapes of their own.
@@ -19,6 +19,7 @@ import { leatherMaterial, bobbleMaterial, bobbleShadowMaterial, disposeMaterial,
 import { BOBBLE, bobbleSites, bobbleMeshes, placeBobbles } from './bobbles.js';
 import { SHADOW_Y, KEY, dirOf } from './studio.js';
 import { sheetProfile, pliableSheet, sheetRows, sheetGeometry, softness } from './pliable.js';
+import { slackOf, slouch, slump } from './slouch.js';
 import { panelGeometry, patchGeometry, gussetGeometry, wallGeometry, beadGeometry, beadCap, bandGeometry, bandFrames, bulge, gussetBow, pathFrame, pathWalk, densify, splitAt, cmUV, quiltLift, quiltLines, spanAt, swell, yRange, waviness, wallRipple, WAVE, waveDepth, edgeBand, creased, pillowed } from './shapes3d.js';
 
 /* ---------- materials, kept from one build to the next ---------- */
@@ -254,13 +255,16 @@ export function buildBag(st, group) {
     parent.add(me);
     return me;
   };
-  // a hinge along x at height y and depth z: [the group to turn, the group to add to, in the bag's own coordinates]
-  const hinge = (parent, y, z) => {
-    const turn = new THREE.Group(), inner = new THREE.Group();
-    turn.position.set(0, y, z);
+  // a hinge along x at height y and depth z: [the group to turn, the group to add to, in the bag's own coordinates].
+  // feet: the two points it is held at, if what it is held by may settle (slouch.js sets it on the line between them)
+  const hinge = (parent, y, z, feet = null) => {
+    const seat = new THREE.Group(), turn = new THREE.Group(), inner = new THREE.Group();
+    seat.position.set(0, y, z);
     inner.position.set(0, -y, -z);
+    seat.userData.hinge = { feet };
+    seat.add(turn);
     turn.add(inner);
-    parent.add(turn);
+    parent.add(seat);
     return [turn, inner];
   };
   const poses = [], ease = (u) => { const c = Math.max(0, Math.min(1, u)); return c * c * (3 - 2 * c); };
@@ -411,6 +415,11 @@ export function buildBag(st, group) {
   // front and y up, with its quilting
   const wallDepth = 1.6 * waveOf('body'), wallW = (u, y) => wallDepth * wallRipple(u / rAt(y), y / H), wallOut = (u, y) => wallW(u, y) + (qWall ? qWall(u, y) : 0);
   const fine = (n, len) => (q ? Math.ceil(len / 0.4) : n); // quilted panels need a finer grid for their puffs
+  // A bag of soft leather with an open top settles as it stands (slouch.js): everything built below moves with it,
+  // in one smooth move, once it is all built. A flap bag's lid holds its top, and a pouch is held by its zip. The
+  // body's leather says how far it settles, and the gusset's own how far the gusset folds in.
+  const give = (part) => slackOf(softness(puffOf(part)), isC(part) ? null : thickOf(st, part));
+  const settled = flap || pouch ? null : slouch({ round: bucket, W: g.W, Wt: g.Wt, H, D, slack: give('body'), sides: give('sides') });
   // A straight-topped flap bag's back runs on as its lid and its flap: one sheet of leather, which bends (pliable.js).
   // P is that sheet from the side as it lies shut: over a tight fold at the top of the back, level along the lid,
   // over a roll at the front and down the front. runAt(v): how far along it a point of the flap lies whose height
@@ -485,7 +494,8 @@ export function buildBag(st, group) {
       }
     }
   } else {
-    const nx = fine(36, g.W), ny = fine(28, H);
+    // (a panel that settles follows its edge's curve: across, no cell of it is wider than a centimetre)
+    const nx = Math.max(fine(36, g.W), settled ? Math.ceil(Math.max(g.W, g.Wt)) : 0), ny = fine(28, H);
     const frontG = panelGeometry(poly, { z: 0, dir: 1, nx, ny, lift: frontZ });
     // the back; under a rounded flap its arch moves with the lid, so it is a piece of its own
     const [backLow, backArch] = domeLid ? splitAt(backPoly, g.back.spring) : [backPoly, null], backOut = (x, y) => -backZ(x, y) - D / 2;
@@ -799,7 +809,7 @@ export function buildBag(st, group) {
       // where the curve crosses the top edge, on its way up and on its way down
       const i0 = all.findIndex((p) => p[1] > Ht + 0.05), i1 = all.length - 1 - [...all].reverse().findIndex((p) => p[1] > Ht + 0.05);
       const below = (pts) => pts.filter((p) => p[1] < Ht - 0.05);
-      const [hp, hi] = hinge(group, Ht, zs * zr);
+      const [hp, hi] = hinge(group, Ht, zs * zr, [[-a, Ht, zs * zr], [a, Ht, zs * zr]]);
       for (const x of [-a, a]) room(zs > 0 ? 'front' : 'back', boxRoom(x - sw / 2, x + sw / 2, Ht - 4, Ht + 1));
       for (const tail of [[...below(all.slice(0, i0)), [-a, Ht]], [[a, Ht], ...below(all.slice(i1 + 1))]]) {
         const pts = lay(tail);
@@ -1068,9 +1078,15 @@ export function buildBag(st, group) {
   group.add(shadow);
 
   if (sheet) sheet.settle();
+  // the bag is built: now it settles
+  if (settled) {
+    slump(group, settled);
+    if (strapTop) strapTop.fromArray(settled.at(strapTop.x, strapTop.y, strapTop.z));
+  }
   const pose = (v) => { for (const f of poses) f(v); };
   pose(0);
   withUv2(group);
   freeUnused();
-  return { strapTop, pose, opens: flap ? 'flap' : pouch ? 'zip' : bucket ? 'top' : 'handles' };
+  // slouch: the move a soft bag has made in settling ({ at(x, y, z) → where that point of the bag as cut now is }), or null
+  return { strapTop, pose, opens: flap ? 'flap' : pouch ? 'zip' : bucket ? 'top' : 'handles', slouch: settled };
 }

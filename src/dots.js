@@ -38,3 +38,12 @@ export const nearestDot = (dots, x, y, least = 0) => {
   });
   return best;
 };
+
+// A soft bag settles as it stands (slouch.js), and its dots stand on it as it stands: each where its spot of the bag
+// as cut has come to rest. A dot is dragged along its arrow from there, and the place it is dragged to is read on the
+// bag as cut, so the dot keeps how far its spot went (off), to be taken off again.
+// p: the spot on the bag as cut, [x, y, z]; warp: the bag's slouch, or nothing for a bag that stands as cut.
+export const settledDot = (p, warp) => {
+  const q = warp ? warp.at(p[0], p[1], p[2]) : [p[0], p[1], p[2]];
+  return { p: q, off: [q[0] - p[0], q[1] - p[1], q[2] - p[2]] };
+};
