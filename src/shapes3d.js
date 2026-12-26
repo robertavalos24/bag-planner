@@ -226,6 +226,65 @@ export function wallGeometry(r0, r1, h, { n = 128, rows = 1, lift = null } = {})
   return mesh(pos, uv, idx);
 }
 
+// Leather is never quite flat. A panel held at its seams bows out (bulge), and across that it wanders a little: a
+// millimetre or so, over a hand's width. Drawn dead smooth it reads as a sheet of card; the wander is what makes
+// a glazed panel's sheen move across it, and a matt one take the light unevenly, as on a real bag.
+// How a sheet wanders at (u, v), counted in waves: three slanted waves of different lengths, the third broken up
+// by a fourth, so the pattern leans no one way and does not come round again across a bag. From -1.3 to 1.3.
+const TAU = 2 * Math.PI;
+export function ripple(u, v) {
+  return 0.6 * Math.sin(TAU * (0.83 * u + 0.31 * v) + 1.1) + 0.4 * Math.sin(TAU * (-0.42 * u + 0.94 * v) + 4.2)
+    + 0.3 * Math.sin(TAU * (1.37 * u + 0.21 * v) + 2.7) * Math.sin(TAU * (0.25 * u - 1.13 * v) + 0.6);
+}
+// How long a wave is (cm), and how deep the wander: every leather `base`, and `soft` of what a panel `size` across
+// bows out, `puff` being the share of its size that the leather bows by (data.js). Stiff box calf on a small bag
+// wanders half a millimetre; tumbled leather on a big tote, two.
+export const WAVE = { len: 12, base: 0.03, soft: 0.1 };
+export const waveDepth = (puff, size) => WAVE.base + WAVE.soft * puff * size;
+// The waviness of the panel with outline poly: (x, y) => how far it stands out there, up to 1.3 depth either way,
+// nothing at the seams or beyond them. `at` moves the pattern, in waves, so two panels of a bag do not wander alike.
+export function waviness(poly, depth, len = WAVE.len, at = [0, 0]) {
+  if (!(depth > 0)) return () => 0;
+  const hold = bulge(poly, 1);
+  return (x, y) => { const h = hold(x, y); return h ? depth * h * ripple(x / len + at[0], y / len + at[1]) : 0; };
+}
+// The same for a bucket's wall, at angle a round it and k of the way up (0 the base, 1 the rim): waves that go
+// round a whole number of times, so they join up at the back, and that are nothing where the wall is sewn.
+export function wallRipple(a, k) {
+  if (!(k > 0 && k < 1)) return 0;
+  return Math.sin(Math.PI * k) * (0.6 * Math.sin(2 * a + 1.1 + 1.5 * k) + 0.4 * Math.sin(3 * a + 4.2 - 2 * k) + 0.3 * Math.sin(5 * a + 2.7));
+}
+
+// The shade a piece throws close under its cut edge on the surface it lies on (a flap on a bag's front): a band
+// beside the edge, darkest at the edge and clear at its rim. `edge` is the cut edge, a run of [x, y] points;
+// inside(x, y) says whether a point is under the piece, and fits(x, y) whether it is on the surface that takes
+// the shade. The band is `width` wide where the edge faces the light and up to `spread` wider where it faces
+// `lean`, the way shadows fall across the surface; it multiplies what is under it by `dark` at the edge; and it
+// runs `under` beneath the piece, so no light shows between the two. Where it would run off the surface it is
+// left clear. Returns five points for each point of the edge, [x, y] each (the second on the edge, the fifth the
+// rim), what each multiplies by, and triangles that face +z.
+const BAND = [[null, 0], [0, 0], [0.3, 0.55], [0.65, 0.88], [1, 1]]; // how far across the band, and how far from dark to clear
+export function edgeBand(edge, inside, fits, { width = 1, dark = 0.55, lean = [0.35, -0.94], spread = 0.5, under = 0.3 } = {}) {
+  const pts = [], shade = [], idx = [], n = edge.length;
+  for (let i = 0; i < n; i++) {
+    const [x, y] = edge[i], a = edge[Math.max(0, i - 1)], b = edge[Math.min(n - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    // out from under the piece: to the left of the way the edge runs, or to its right
+    let nx = -(b[1] - a[1]) / l, ny = (b[0] - a[0]) / l, left = true;
+    if (inside(x + 0.05 * nx, y + 0.05 * ny)) { nx = -nx; ny = -ny; left = false; }
+    const w = width * (1 + spread * Math.max(0, nx * lean[0] + ny * lean[1]));
+    const across = BAND.map(([f]) => { const d = f === null ? -under : f * w; return [x + nx * d, y + ny * d]; });
+    const shown = across.every((q) => fits(q[0], q[1]));
+    pts.push(...across);
+    for (const [, clear] of BAND) shade.push(shown ? dark + (1 - dark) * clear : 1);
+    if (i < n - 1) for (let k = 0; k < 4; k++) {
+      const p = 5 * i + k, q = p + 5;
+      if (left) idx.push(p, q, p + 1, p + 1, q, q + 1);
+      else idx.push(p, p + 1, q, p + 1, q + 1, q);
+    }
+  }
+  return { pts, shade, idx };
+}
+
 // Quilting: lines stitched diagonally across a panel, q cm apart along its width, the leather between them
 // puffed up into diamonds by up to depth. Nothing puffs within fade cm of the outline, where the panel is seamed.
 export function quiltLift(poly, q, depth, fade) {
