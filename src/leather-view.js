@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { studioEnvironment } from './studio.js';
 import { LT, CR, MAT, isCrochet, paletteOf, nearestColour, colourName, leatherFacts, crochetFacts } from './data.js';
-import { rnd, grainCanvas } from './grain.js';
+import { rnd, grainCanvas, markingsSpan } from './grain.js';
 import { leatherMaterial, bobbleMaterial, bobbleShadowMaterial, disposeMaterial } from './leather-material.js';
 import { bobbleSites, bobbleMeshes } from './bobbles.js';
 
@@ -127,9 +127,9 @@ function paint(canvas, k, col, a, fill) {
 }
 
 // the flat grain, cropped to fill a canvas, where WebGL is not available (bobble stitch with its bobbles drawn in,
-// python with its markings)
+// python with its markings, suede with its nap)
 function flat(c, k, col) {
-  const g = grainCanvas(k, col, undefined, k === 'bobble' || k === 'python'), N = g.width, s = Math.min(N, (N * c.width) / c.height);
+  const g = grainCanvas(k, col, undefined, k === 'bobble' || markingsSpan(k) > 0), N = g.width, s = Math.min(N, (N * c.width) / c.height);
   c.getContext('2d').drawImage(g, 0, 0, s, (s * c.height) / c.width, 0, 0, c.width, c.height);
 }
 // a canvas's place on the page, in device pixels: [width, height], or null while it is not shown

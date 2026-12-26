@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { MAT } from '../src/data.js';
+import { MAT, tileOf } from '../src/data.js';
+import { markingsSpan } from '../src/grain.js';
 import { leatherMaterial, disposeMaterial, LUSTRE } from '../src/leather-material.js';
 
 // just enough of a browser's canvas for a material's pictures to be made here: nothing is drawn on it
@@ -45,13 +46,36 @@ test('the bag and the samples let materials go that way only', () => {
 // python with its markings. Each kind's program takes a third of a second to compile where 3D is drawn without a
 // graphics card, the first time a leather of that kind is shown: on a swatch, on a sample, or on the bag.
 const carries = (m) => ['aoMap', 'clearcoatMap', 'clearcoatNormalMap'].filter((k) => m[k]).join(' ') + (m.sheen ? ' sheen' : '') + ' | ' + m.customProgramCacheKey();
-test('the leathers are of one kind to the 3D context, python of a second for its markings, suede and the stitches of a third', () => {
+test('the leathers are of one kind to the 3D context, python of a second for its markings, suede of a third for its nap, the stitches of a fourth', () => {
   const kinds = new Map();
   for (const k of Object.keys(MAT)) { const c = carries(mat(k)); kinds.set(c, [...(kinds.get(c) || []), k]); }
-  assert.deepEqual([...kinds.values()].map((l) => l.join(' ')).sort(), ['pebbled fine tumbled box vegtan croc ostrich lizard stingray gator', 'python', 'suede rib single bobble'].sort());
+  assert.deepEqual([...kinds.values()].map((l) => l.join(' ')).sort(), ['pebbled fine tumbled box vegtan croc ostrich lizard stingray gator', 'python', 'suede', 'rib single bobble'].sort());
   assert.equal(mat('python').customProgramCacheKey(), 'markings');
+  assert.equal(mat('suede').customProgramCacheKey(), 'markings');
   assert.match(carries(mat('croc')), /^aoMap clearcoatMap clearcoatNormalMap \| /);
-  assert.match(carries(mat('suede')), /^aoMap sheen \| /);
+  assert.match(carries(mat('suede')), /^aoMap sheen \| markings$/);
+  assert.match(carries(mat('rib')), /^aoMap sheen \| (?!markings)/);
+});
+// What the material's shader is given for its markings: the picture, and how much more slowly than the grain it is
+// looked up (a surface's uv counts repeats of the grain).
+const laidOver = (m) => {
+  const shader = { uniforms: {}, fragmentShader: '#include <map_pars_fragment>\n#include <map_fragment>' };
+  m.onBeforeCompile(shader);
+  return shader;
+};
+test("python's markings and suede's nap are each one picture for all dyes, laid over the dye at their own size", () => {
+  for (const k of ['python', 'suede']) {
+    const a = laidOver(mat(k)), b = laidOver(leatherMaterial(k, '#22314f'));
+    assert.ok(a.uniforms.markMap.value.isTexture, k);
+    assert.equal(a.uniforms.markMap.value, b.uniforms.markMap.value, k + ': the same picture under every dye');
+    assert.equal(a.uniforms.markMap.value.wrapS, THREE.RepeatWrapping);
+    assert.equal(a.uniforms.markMap.value.wrapT, THREE.RepeatWrapping);
+    assert.equal(a.uniforms.markScale.value, tileOf(k) / markingsSpan(k), k + ': one picture to its whole span');
+    assert.match(a.fragmentShader, /diffuseColor\.rgb \*= sRGBToLinear\( texture2D\( markMap, vUv \* markScale \) \)\.rgb;/);
+  }
+  assert.notEqual(laidOver(mat('python')).uniforms.markMap.value, laidOver(mat('suede')).uniforms.markMap.value, 'each its own picture');
+  assert.equal(laidOver(mat('python')).fragmentShader, laidOver(mat('suede')).fragmentShader, 'laid over in the same way');
+  assert.equal(mat('rib').onBeforeCompile.toString(), new THREE.MeshPhysicalMaterial().onBeforeCompile.toString(), 'yarn has no markings');
 });
 test('a leather is lit as it was: with no hollows its hollows are plain white, with no glaze its glaze is nil', () => {
   const white = (t) => t.image.width === 1 && t.image.height === 1 && [...t.image.data].join() === '255,255,255,255';

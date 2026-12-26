@@ -2,7 +2,7 @@
 // each material: a height map (the shape of its surface: pebbles, scales, beads, strands of yarn), and from it
 // the material's colour in any dye, a normal map (how the surface tilts, so the light picks out the grain) and a
 // roughness map (where it shines). One canvas covers one repeat of the grain: tileOf(type) cm.
-import { MAT } from './data.js';
+import { MAT, tileOf } from './data.js';
 import { bellyHeights } from './scales.js';
 
 export function rnd(seed){let s=seed>>>0;return()=>(s=(s*1664525+1013904223)>>>0)/4294967296}
@@ -210,9 +210,52 @@ export function markTone(c,r){
  }
  return tonesM[wr*W+wc];
 }
-// the markings as a picture to multiply into the dye: white where they leave it as it is
+// Suede is a nap of fine fibres, and they never all lie one way: where a hand or a brush has passed they lie over,
+// and the suede is a shade darker there. In one even tone, a suede bag read as flat felt. So suede has markings
+// too: soft streaks, brushed up and down the panel (most within `sway` radians of straight up), each a few cm long
+// and about a third as wide (`long`, `wide`: how far a streak reaches from its middle before it has faded by
+// two fifths), darkening the dye by `shade` at the most where it lies alone, and never by more than `deep` where
+// streaks cross. They are laid out as python's markings are: over `span` cm each way, wider than most bags, so
+// no two parts of a bag are brushed alike, and they come round at the edges without a seam.
+export const NAP={span:40,px:256,streaks:110,sway:0.7,long:[1.8,4.5],wide:[0.8,1.6],shade:[0.02,0.055],deep:0.11};
+// how much darker the nap is, in each pixel of its picture (row 0 is the foot of the layout)
+let napD;
+function napDepths(){
+ if(napD)return napD;
+ const {span:S,px:N,streaks,sway,long,wide,shade,deep}=NAP,R=rnd(47),k=N/S,f=napD=new Float32Array(N*N),at=([a,b])=>a+R()*(b-a);
+ for(let n=0;n<streaks;n++){
+  const cx=R()*S,cy=R()*S,a=Math.PI/2+(R()*2-1)*sway,l=at(long),w=at(wide),amp=at(shade),ca=Math.cos(a),sa=Math.sin(a);
+  // as far as the streak reaches each way before it has all but faded (three times its length and width)
+  const rx=3*Math.hypot(l*ca,w*sa),ry=3*Math.hypot(l*sa,w*ca);
+  for(let j=Math.floor((cy-ry)*k);j<=Math.ceil((cy+ry)*k);j++)for(let i=Math.floor((cx-rx)*k);i<=Math.ceil((cx+rx)*k);i++){
+   const dx=(i+0.5)/k-cx,dy=(j+0.5)/k-cy,u=(dx*ca+dy*sa)/l,v=(dy*ca-dx*sa)/w,e=(u*u+v*v)/2;
+   if(e<4.5)f[(((j%N)+N)%N)*N+((i%N)+N)%N]+=amp*Math.exp(-e);
+  }
+ }
+ for(let i=0;i<f.length;i++)f[i]=deep*(1-Math.exp(-f[i]/deep));
+ return f;
+}
+// the tone the nap leaves the dye at (x, y) cm of a panel: 1 where it is as dyed, less where it is brushed over
+export function napTone(x,y){
+ const {span:S,px:N}=NAP,f=napDepths(),fx=x/S*N-0.5,fy=y/S*N-0.5,i0=Math.floor(fx),j0=Math.floor(fy),tx=fx-i0,ty=fy-j0;
+ const g=(i,j)=>f[(((j%N)+N)%N)*N+((i%N)+N)%N];
+ return 1-((g(i0,j0)*(1-tx)+g(i0+1,j0)*tx)*(1-ty)+(g(i0,j0+1)*(1-tx)+g(i0+1,j0+1)*tx)*ty);
+}
+let napC;
+function napCanvas(){
+ if(napC)return napC;
+ const N=NAP.px,f=napDepths(),c=napC=canvas(N),x=c.getContext('2d'),im=x.createImageData(N,N);
+ // a picture's first row is its top
+ for(let j=0;j<N;j++)for(let i=0;i<N;i++){const o=(j*N+i)*4;im.data[o]=im.data[o+1]=im.data[o+2]=Math.round(255*(1-f[(N-1-j)*N+i]));im.data[o+3]=255}
+ x.putImageData(im,0,0);
+ return c;
+}
+// how far a material's markings run before they come round again, in cm (0: it has none)
+export const markingsSpan=type=>type==='python'?MARKS.tiles*tileOf(type):type==='suede'?NAP.span:0;
+// a material's markings as a picture to multiply into the dye: white where they leave it as it is
 let marksC;
 export function markingsOf(type){
+ if(type==='suede')return napCanvas();
  if(type!=='python')return null;
  if(marksC)return marksC;
  const {tiles:T,cols,rows,px:N}=MARKS,W=cols*T,Hh=rows*T,sw=N/W,rh=N/Hh;
@@ -234,7 +277,8 @@ export function crestTone(type,col){
 }
 // the leather in colour col, one repeat of its grain; size defaults to the grain's own resolution.
 // drawn: as a flat picture that stands on its own, not as the colour of a 3D surface: with the bobble stitch's
-// bobbles drawn in (see heightOf) and a python's markings laid over the dye (the first repeat's worth of them)
+// bobbles drawn in (see heightOf) and a python's markings or suede's nap laid over the dye (the first repeat's
+// worth of them)
 export function grainCanvas(type,col,size=resOf(type),drawn=false){
  const key=type+col+size+(drawn?'+':'');
  if(aCache.has(key)){const c=aCache.get(key);aCache.delete(key);aCache.set(key,c);return c}
@@ -242,7 +286,7 @@ export function grainCanvas(type,col,size=resOf(type),drawn=false){
  x.fillStyle=col;x.fillRect(0,0,size,size);
  for(let i=0;i<10;i++){const px=R()*size,py=R()*size,r=size*(0.12+R()*0.22),dark=i%2;
   wrap(size,px,py,r,(X,Y)=>{const g=x.createRadialGradient(X,Y,0,X,Y,r);g.addColorStop(0,dark?'rgba(0,0,0,.024)':'rgba(255,255,255,.02)');g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(X-r,Y-r,2*r,2*r)})}
- if(drawn&&markingsOf(type)){const m=markingsOf(type),w=m.width/MARKS.tiles;x.globalCompositeOperation='multiply';x.drawImage(m,0,m.height-w,w,w,0,0,size,size);x.globalCompositeOperation='source-over'}
+ if(drawn&&markingsOf(type)){const m=markingsOf(type),w=m.width*tileOf(type)/markingsSpan(type);x.globalCompositeOperation='multiply';x.drawImage(m,0,m.height-w,w,w,0,0,size,size);x.globalCompositeOperation='source-over'}
  x.globalCompositeOperation='overlay';x.globalAlpha=OVERLAY[type]??.3;x.drawImage(h,0,0,size,size);
  if(CAVITY[type]){x.globalCompositeOperation='multiply';x.globalAlpha=CAVITY[type];x.drawImage(h,0,0,size,size)}
  x.globalCompositeOperation='source-over';x.globalAlpha=1;

@@ -5,7 +5,7 @@
 // texture repeats every tileOf(type) cm. Centred grains (an alligator belly) have their middle at uv (0, 0).
 import * as THREE from 'three';
 import { MAT, tileOf } from './data.js';
-import { grainCanvas, normalOf, roughOf, aoOf, crestTone, markingsOf, MARKS } from './grain.js';
+import { grainCanvas, normalOf, roughOf, aoOf, crestTone, markingsOf, markingsSpan } from './grain.js';
 import { bobbleShadowTexture } from './bobbles.js';
 
 function tex(canvas, type, srgb) {
@@ -24,7 +24,8 @@ function tex(canvas, type, srgb) {
 // kinds as their looks allow. Every leather carries the same set: its hollows, and a glaze that follows the grain
 // and thins in the hollows. One that has no hollows takes this plain white picture for them, which leaves the
 // light as it is; one that has no glaze has a thin, rough coat for its lustre. Python is a kind of its own for its
-// markings, and the soft ones (suede and yarn, which catch the light in another way) are a third.
+// markings, the yarns (which catch the light in another way) are a third, and suede, as soft as yarn and with the
+// streaks of its nap for markings, is a fourth.
 const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
 
 // How closely the glaze follows the grain: it lies over big scales and dips between them, but smooths over
@@ -40,21 +41,24 @@ export const LUSTRE = { coat: 0.24, rough: 0.45, finer: 0.5 };
 const GLAZE = 0.16; // how rough a true glaze is
 const coatOf = (L, soft) => (soft ? [0, GLAZE] : L.clear >= LUSTRE.coat ? [L.clear, GLAZE] : [LUSTRE.coat, LUSTRE.rough - LUSTRE.finer * L.clear]);
 
-// A python's markings, laid over the dye: one picture for every python material, as it is the same for all dyes.
-// It covers MARKS.tiles repeats of the grain each way, so the material's shader looks it up that much more slowly
-// than its other maps, and multiplies it into the colour (the picture is in screen colours, as the dye's is).
-let marks;
+// A python's markings, or the streaks of suede's nap, laid over the dye: one picture for every material of the
+// kind, as it is the same for all dyes. It covers more of a surface than one repeat of the grain (markingsSpan cm
+// each way), so the material's shader looks it up that much more slowly than its other maps, and multiplies it into
+// the colour (the picture is in screen colours, as the dye's is).
+const laid = {};
 function withMarkings(m, type) {
   const picture = markingsOf(type);
   if (!picture) return;
+  let marks = laid[type];
   if (!marks) {
-    marks = new THREE.CanvasTexture(picture);
+    marks = laid[type] = new THREE.CanvasTexture(picture);
     marks.wrapS = marks.wrapT = THREE.RepeatWrapping;
     marks.anisotropy = 8;
   }
+  const scale = tileOf(type) / markingsSpan(type);
   m.onBeforeCompile = (shader) => {
     shader.uniforms.markMap = { value: marks };
-    shader.uniforms.markScale = { value: 1 / MARKS.tiles };
+    shader.uniforms.markScale = { value: scale };
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\nuniform sampler2D markMap;\nuniform float markScale;')
       .replace('#include <map_fragment>', '#include <map_fragment>\n\tdiffuseColor.rgb *= sRGBToLinear( texture2D( markMap, vUv * markScale ) ).rgb;');
