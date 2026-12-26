@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { buildBag } from '../src/bag3d.js';
 import { sanitize } from '../src/design.js';
 import { geo } from '../src/pattern.js';
-import { EXPOSURE } from '../src/studio.js';
+import { EXPOSURE, KEY, dirOf } from '../src/studio.js';
 
 function build(design) {
   const st = sanitize(design), group = new THREE.Group(), bag = buildBag(st, group);
@@ -262,4 +262,89 @@ test('rings are round: no flats show round a ring or round its wire', () => {
     assert.ok(m.geometry.parameters.path.curves.length >= 24, 'round the D: given in ' + m.geometry.parameters.path.curves.length + ' steps');
     assert.ok(m.geometry.parameters.tubularSegments >= 40, 'and drawn in ' + m.geometry.parameters.tubularSegments);
   }
+});
+
+// ---------- stitches ----------
+// A stitch pulls the leather in under it. Laid on the surface with nothing under them, the stitches read as beads
+// strung along the seam. Each now sits in a soft seat of shade, and the seats of a row join into the line the thread
+// has drawn into the leather.
+function instances(im) {
+  const out = [], m = new THREE.Matrix4();
+  for (let i = 0; i < im.count; i++) {
+    im.getMatrixAt(i, m);
+    const x = new THREE.Vector3(), y = new THREE.Vector3(), z = new THREE.Vector3();
+    m.extractBasis(x, y, z);
+    out.push({ at: new THREE.Vector3().setFromMatrixPosition(m), x, y, z });
+  }
+  return out;
+}
+const seatsOf = (group, row) => named(group, 'stitch seats').find((s) => s.parent === row.parent);
+test('every row of stitches has its seats: one under each stitch, on the same piece of the bag', () => {
+  for (const design of [{ style: 'tophandle' }, { style: 'twohandle' }, { style: 'tote' }, { style: 'bucket' }, { style: 'pouch' }, { style: 'crossbody' }]) {
+    const { group } = build(design), rows = named(group, 'stitches'), seats = named(group, 'stitch seats');
+    assert.ok(rows.length >= 1, design.style + ' is stitched');
+    assert.equal(seats.length, rows.length, design.style);
+    for (const row of rows) {
+      assert.ok(row.isInstancedMesh && row.count > 20, 'a row is many stitches');
+      const seat = seatsOf(group, row);
+      assert.ok(seat, 'on the piece the stitches are on, so it moves with them');
+      assert.equal(seat.count, row.count);
+    }
+  }
+});
+test('a seat lies flat on the leather under its stitch, slanted as the stitch is, wider than it and long enough to meet the next', () => {
+  for (const design of [{ style: 'tophandle' }, { style: 'tote', pitch: 4 }]) {
+    const { group, st } = build(design), pitch = st.pitch / 10, rows = named(group, 'stitches');
+    assert.ok(rows.length >= 1, design.style + ' is stitched');
+    for (const row of rows) {
+      const a = instances(row), b = instances(seatsOf(group, row));
+      a.forEach((stitch, i) => {
+        const seat = b[i], n = stitch.z.clone().normalize(), off = seat.at.clone().sub(stitch.at);
+        assert.ok(off.length() < 0.04, 'under its own stitch: ' + off.length());
+        // the stitch's middle is 0.012 above the leather
+        assert.ok(off.dot(n) < -0.003 && off.dot(n) > -0.011, 'between the leather and the middle of the stitch: ' + off.dot(n));
+        assert.ok(seat.z.clone().normalize().dot(n) > 1 - 1e-6, 'flat on the leather, facing out');
+        assert.ok(seat.y.clone().normalize().dot(stitch.y.clone().normalize()) > 1 - 1e-6, 'slanted as the stitch is');
+        // a stitch is twice its scale across and along; a seat is a sheet one by one, scaled
+        const wide = seat.x.length(), long = seat.y.length();
+        assert.ok(wide >= 2 * (2 * stitch.x.length()) && wide <= 0.4, `twice as wide as the stitch at least: ${wide}`);
+        assert.ok(long >= 1.1 * pitch && long <= 1.6 * pitch, `long enough to meet the next seat: ${long} at a pitch of ${pitch}`);
+        assert.ok(long > 2 * stitch.y.length(), 'and longer than the stitch');
+      });
+    }
+  }
+});
+test('the seats only darken the leather: they throw and take no shadow, and the view is framed without them', () => {
+  const { group } = build({ style: 'tophandle' }), seats = named(group, 'stitch seats');
+  assert.ok(seats.length >= 2, 'on the bag and on its lid');
+  assert.equal(new Set(seats.map((s) => s.material)).size, 1, 'one material for all of them');
+  for (const s of seats) {
+    const m = s.material;
+    assert.ok(m.isMeshBasicMaterial && m.color.getHex() === 0 && m.map, 'a picture of shade');
+    assert.ok(m.transparent && !m.depthWrite && !m.toneMapped, 'laid over what is under it');
+    assert.ok(m.opacity >= 0.15 && m.opacity <= 0.5, 'a soft shade, not a black line: ' + m.opacity);
+    assert.ok(!s.castShadow && !s.receiveShadow);
+    assert.ok(s.userData.nofit, 'left out of the measure the view is framed by');
+    assert.ok(s.geometry.boundingSphere && s.geometry.boundingSphere.radius > 2, 'it is drawn wherever its stitches are: its bounds are the row\'s');
+  }
+});
+test("on a face the lamp lights, a seat lies a little to the side away from the lamp, as the stitch's own shadow would", () => {
+  const { group } = build({ style: 'tote' }), lamp = new THREE.Vector3(...dirOf(KEY.az, KEY.el));
+  let lit = 0, unlit = 0;
+  for (const row of named(group, 'stitches')) {
+    const a = instances(row), b = instances(seatsOf(group, row));
+    a.forEach((stitch, i) => {
+      const n = stitch.z.clone().normalize(), off = b[i].at.clone().sub(stitch.at), flat = off.clone().addScaledVector(n, -off.dot(n));
+      const towards = lamp.clone().addScaledVector(n, -lamp.dot(n));
+      if (lamp.dot(n) > 0.2) {
+        lit++;
+        assert.ok(flat.length() > 0.008 && flat.length() < 0.035, 'a fraction of a millimetre: ' + flat.length());
+        assert.ok(flat.clone().normalize().dot(towards.clone().normalize()) < -0.999, 'straight away from the lamp');
+      } else if (lamp.dot(n) < 0) {
+        unlit++;
+        assert.ok(flat.length() < 1e-4, 'on a face the lamp does not reach, right under the stitch: ' + flat.length());
+      }
+    });
+  }
+  assert.ok(lit > 50 && unlit > 50, `the front and the back of a tote: ${lit} lit, ${unlit} not`);
 });

@@ -17,7 +17,7 @@ import { roundPoly, subPath } from './geometry.js';
 import { geo, flapOutline, flapStitch, frontStitch, backStitch, springPoint, topPath, sidePath, topAt, logoPlace, hasChain } from './pattern.js';
 import { leatherMaterial, bobbleMaterial, bobbleShadowMaterial, disposeMaterial, withUv2 } from './leather-material.js';
 import { BOBBLE, bobbleSites, bobbleMeshes, placeBobbles } from './bobbles.js';
-import { SHADOW_Y } from './studio.js';
+import { SHADOW_Y, KEY, dirOf } from './studio.js';
 import { panelGeometry, patchGeometry, gussetGeometry, wallGeometry, beadGeometry, beadCap, bandGeometry, bandFrames, bulge, gussetBow, pathFrame, pathWalk, densify, splitAt, cmUV, quiltLift, quiltLines, spanAt, swell, yRange, waviness, wallRipple, WAVE, waveDepth, edgeBand, creased, pillowed } from './shapes3d.js';
 
 /* ---------- materials, kept from one build to the next ---------- */
@@ -155,9 +155,10 @@ function contactMaterial(w, d, round, m) {
 
 /* ---------- saddle stitches ---------- */
 // lines: { pts: [[x, y, z]...], n: [x, y, z] or ns: one normal per point, closed }. A stitch every pitch cm
-// along each, slanted as a pricking iron slants them, standing out of the surface.
-function stitches(lines, pitch, mat) {
-  const items = [], A = new THREE.Vector3(), B = new THREE.Vector3(), n0 = new THREE.Vector3(), n1 = new THREE.Vector3();
+// along each, slanted as a pricking iron slants them. Where each goes: its middle, which way it lies (along it,
+// across it) and which way the surface faces there.
+function stitchSites(lines, pitch) {
+  const sites = [], A = new THREE.Vector3(), B = new THREE.Vector3(), n0 = new THREE.Vector3(), n1 = new THREE.Vector3();
   for (const ln of lines) {
     const pts = ln.closed ? [...ln.pts, ln.pts[0]] : ln.pts, ns = ln.ns && (ln.closed ? [...ln.ns, ln.ns[0]] : ln.ns);
     let carry = pitch / 2;
@@ -169,23 +170,68 @@ function stitches(lines, pitch, mat) {
       const dir = B.clone().sub(A).divideScalar(len);
       if (ns) { n0.fromArray(ns[i - 1]); n1.fromArray(ns[i]); } else n0.fromArray(ln.n);
       let s = carry;
-      for (; s < len; s += pitch) items.push([A.clone().addScaledVector(dir, s), dir, ns ? n0.clone().lerp(n1, s / len).normalize() : n0.clone().normalize()]);
+      for (; s < len; s += pitch) {
+        const n = ns ? n0.clone().lerp(n1, s / len).normalize() : n0.clone().normalize();
+        const along = dir.clone().addScaledVector(n, -dir.dot(n)).normalize().applyAxisAngle(n, 0.42);
+        sites.push({ p: A.clone().addScaledVector(dir, s), along, across: new THREE.Vector3().crossVectors(along, n), n });
+      }
       carry = s - len;
     }
   }
-  if (!items.length) return null;
-  const im = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 6, 4), mat, items.length);
-  const m4 = new THREE.Matrix4(), sc = new THREE.Vector3(0.05, pitch * 0.42, 0.032), box = new THREE.Box3();
-  items.forEach(([p, d, n], i) => {
-    const along = d.clone().addScaledVector(n, -d.dot(n)).normalize().applyAxisAngle(n, 0.42), across = new THREE.Vector3().crossVectors(along, n);
-    im.setMatrixAt(i, m4.makeBasis(across, along, n).scale(sc).setPosition(p));
-    box.expandByPoint(p);
-  });
-  // bounds for the whole set, so it is culled (and the camera fitted) by where the stitches are, not the one sphere
+  return sites;
+}
+// one piece for all the stitches (or their seats) of a row: `shape` drawn at each site as `place` puts it there
+function sewn(sites, shape, mat, place) {
+  const im = new THREE.InstancedMesh(shape, mat, sites.length), m4 = new THREE.Matrix4(), box = new THREE.Box3();
+  sites.forEach((s, i) => { im.setMatrixAt(i, place(m4, s)); box.expandByPoint(s.p); });
+  // bounds for the whole row, so it is culled (and the camera fitted) by where the stitches are, not the one shape
   box.expandByScalar(0.3);
   im.geometry.boundingBox = box;
   im.geometry.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+  return im;
+}
+// the stitches themselves, standing out of the surface
+function stitches(sites, pitch, mat) {
+  const sc = new THREE.Vector3(0.05, pitch * 0.42, 0.032);
+  const im = sewn(sites, new THREE.SphereGeometry(1, 6, 4), mat, (m4, s) => m4.makeBasis(s.across, s.along, s.n).scale(sc).setPosition(s.p));
+  im.name = 'stitches';
   im.receiveShadow = true;
+  return im;
+}
+// A stitch pulls the leather in under it: laid on the surface with nothing under them, stitches read as beads strung
+// along the seam. So each sits in a seat of soft shade, `wide` across and `long` pitches along (long enough to meet
+// the next, so a row's seats join into the line the thread has drawn into the leather), as deep as `shade` at its
+// middle. It lies between the leather and the stitch's middle (which is `rise` above the leather), and on a face the
+// lamp lights it lies `throwTo` of the lamp's slant to the side away from the lamp, as the stitch's own shadow would.
+const SEAT = { wide: 0.26, long: 1.3, shade: 0.34, throwTo: 0.03 };
+let seatCanvas;
+function seatMaterial() {
+  return keep('seat', () => {
+    if (!seatCanvas) {
+      const N = 64, x = (seatCanvas = document.createElement('canvas')).getContext('2d');
+      seatCanvas.width = seatCanvas.height = N;
+      const g = x.createRadialGradient(N / 2, N / 2, 0, N / 2, N / 2, N / 2);
+      g.addColorStop(0, 'rgba(0,0,0,1)');
+      g.addColorStop(0.3, 'rgba(0,0,0,.9)');
+      g.addColorStop(0.65, 'rgba(0,0,0,.35)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      x.fillStyle = g;
+      x.fillRect(0, 0, N, N);
+    }
+    return new THREE.MeshBasicMaterial({ color: 0x000000, map: new THREE.CanvasTexture(seatCanvas), transparent: true, opacity: SEAT.shade, depthWrite: false, toneMapped: false });
+  });
+}
+const LAMP = new THREE.Vector3(...dirOf(KEY.az, KEY.el));
+function stitchSeats(sites, pitch, rise) {
+  const sc = new THREE.Vector3(SEAT.wide, pitch * SEAT.long, 1), at = new THREE.Vector3();
+  const im = sewn(sites, new THREE.PlaneGeometry(1, 1), seatMaterial(), (m4, s) => {
+    const lit = LAMP.dot(s.n);
+    at.copy(s.p).addScaledVector(s.n, -rise / 2);
+    if (lit > 0) at.addScaledVector(LAMP, -SEAT.throwTo).addScaledVector(s.n, SEAT.throwTo * lit);
+    return m4.makeBasis(s.across, s.along, s.n).scale(sc).setPosition(at);
+  });
+  im.name = 'stitch seats';
+  im.userData.nofit = true;
   return im;
 }
 
@@ -956,9 +1002,12 @@ export function buildBag(st, group) {
   const threadCol = ['#d9b48a', '#e6ded0', '#faf9f6', '#d8c7b5'].includes(st.lcol) ? '#7a4e26' : '#ece3d2';
   const thread = keep('thread|' + threadCol, () => new THREE.MeshStandardMaterial({ color: lin(threadCol), roughness: 0.55 }));
   for (const [parent, ls] of lineSets) {
-    const im = stitches(ls, st.pitch / 10, thread);
+    const sites = stitchSites(ls, st.pitch / 10);
+    if (!sites.length) continue;
+    const im = stitches(sites, st.pitch / 10, thread);
     // the stitches lie on the other parts, so they are left out of the view's framing (they run up the strap too)
-    if (im) { im.userData.onParts = true; parent.add(im); }
+    im.userData.onParts = true;
+    parent.add(im, stitchSeats(sites, st.pitch / 10, OFF));
   }
   const m = 3.4, fw = g.W, fd = bucket ? g.W : pouch ? D + 0.3 : D;
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(fw + 2 * m, fd + 2 * m), contactMaterial(fw, fd, bucket, m));
