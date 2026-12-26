@@ -77,26 +77,332 @@ test("a bucket's wall wanders too, and still meets its base, its rim and itself"
   for (const r of rings) assert.ok(Math.abs(r[0] - r.at(-1)) < 1e-6, 'and it joins up at the back seam');
 });
 
-test('a flap lies on the front all over: it follows the front as it wanders, a thickness and a half off it', () => {
+// ---------- the lid and the flap: one sheet of leather ----------
+// A flap bag's back runs on over the top as the lid and down the front as the flap: one piece of leather. It is
+// meshed finely enough to bend, and it bends: over a soft roll at the front, with a lid that settles between its
+// edges; and when the bag opens, in a curve from the back to the flap's tip, not on two hinges like a pair of boards.
+// The sheet: the piece that reaches from the top of the back, across the middle of the lid, to the flap's tip.
+// rows(): its grid as it lies now, as rows of [x, y, z] from the back to the tip (by the leather's own centimetres,
+// its uv), each from left to right; spine(): the point of each row nearest the middle of the bag.
+function sheet(group, g) {
+  const all = meshes(group);
+  for (const m of all) {
+    if (m.isInstancedMesh || m.name || !m.geometry.attributes.uv) continue;
+    const pts = points(m.geometry);
+    if (!pts.some((q) => q[2] < -g.D / 2 + 0.05 && Math.abs(q[1] - g.H) < 0.05) || !pts.some((q) => q[2] > g.D / 2 + 0.05 && q[1] < g.H - 0.8 * g.F)) continue;
+    if (pts.filter((q) => Math.abs(q[0]) < 1 && Math.abs(q[2]) < 1 && q[1] > g.H - 1).length < 4) continue;
+    const uv = m.geometry.attributes.uv, byRow = new Map();
+    pts.forEach((q, i) => { const k = uv.getY(i).toFixed(4); if (!byRow.has(k)) byRow.set(k, []); byRow.get(k).push(i); });
+    const ids = [...byRow.entries()].sort((x, y) => y[0] - x[0]).map(([, r]) => r.sort((x, y) => pts[x][0] - pts[y][0]));
+    const rows = () => { const now = points(m.geometry); return ids.map((r) => r.map((i) => now[i])); };
+    const spine = () => rows().map((r) => r.reduce((x, y) => (Math.abs(y[0]) < Math.abs(x[0]) ? y : x)));
+    // how far a point is from the nearest point of the sheet's grid
+    const near = (q) => { let best = Infinity; for (const o of points(m.geometry)) best = Math.min(best, Math.hypot(q.x - o[0], q.y - o[1], q.z - o[2])); return best; };
+    return { mesh: m, geom: m.geometry, rows, spine, near };
+  }
+  return null;
+}
+const SHEETS = [{ style: 'tophandle' }, { style: 'crossbody' }, { style: 'twohandle' }];
+const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+test("the back runs on as the lid and the flap in one sheet of leather, from the top of the back to the flap's tip", () => {
+  for (const design of SHEETS) {
+    const { group, g, st } = build(design), s = sheet(group, g), t = st.thick / 10;
+    assert.ok(s, design.style + ': one sheet reaches from the back to the tip of the flap');
+    const rows = s.rows(), first = rows[0], last = rows.at(-1);
+    for (const q of first) assert.ok(Math.abs(q[1] - g.H) < 1e-6 && Math.abs(q[2] + g.D / 2) < 1e-6, 'it starts along the top of the back: ' + q);
+    assert.ok(Math.abs(first[0][0] + g.Wt / 2) < 1e-6 && Math.abs(first.at(-1)[0] - g.Wt / 2) < 1e-6, "as wide as the bag's top");
+    // the tip is where the pattern puts it: a flap's length below the fold, which is three quarters of a thickness over the bag
+    const tip = Math.min(...last.map((q) => q[1]));
+    assert.ok(Math.abs(tip - (g.H + 0.75 * t - 1.5 * t - g.F)) < 1e-6, 'as long as the flap is drawn: ' + tip);
+    assert.ok(rows.some((r) => r.every((q) => q[1] > g.H - 0.6 && Math.abs(q[2]) < 0.5)), 'and on the way it lies over the top of the bag');
+  }
+});
+
+test('the sheet is meshed finely enough to bend: no cell is longer than 5 mm the way it bends, nor 8 mm across', () => {
+  for (const design of [...SHEETS, { style: 'crossbody', F: 30, D: 25 }, { style: 'tophandle', quilt: 4 }]) {
+    const { group, g } = build(design), rows = sheet(group, g).rows();
+    let along = 0, across = 0;
+    rows.forEach((r, j) => {
+      r.forEach((q, i) => { if (i) across = Math.max(across, dist(q, r[i - 1])); });
+      if (j) along = Math.max(along, dist(rows[j - 1][rows[j - 1].length >> 1], r[r.length >> 1]));
+    });
+    assert.ok(along < 0.5, `${design.style}: a cell is ${along} long`);
+    assert.ok(across < 0.8, `${design.style}: a cell is ${across} across`);
+    assert.ok(rows.length * rows[0].length < 16000, 'and no finer than it need be: ' + rows.length * rows[0].length + ' points');
+  }
+});
+
+test('the lid settles a little between its edges: level along them, lower in the middle, lower still in a softer leather', () => {
+  const dip = (ltype) => {
+    const { group, g, st } = build({ style: 'tophandle', ltype }), top = g.H + (0.75 * st.thick) / 10;
+    // the rows on the lid, between its two folds
+    const lid = sheet(group, g).rows().filter((r) => Math.abs(r[0][1] - top) < 0.02 && r[0][2] > -g.D / 2 + 0.3 && r[0][2] < g.D / 2 - 0.8);
+    assert.ok(lid.length > 12, ltype + ': the lid has rows of its own: ' + lid.length);
+    for (const r of lid) for (const q of [r[0], r.at(-1)]) assert.ok(Math.abs(q[1] - top) < 0.005, `${ltype}: level along its side edges (${q[1] - top})`);
+    const mid = lid.map((r) => r[r.length >> 1]);
+    assert.ok(Math.abs(mid[0][1] - top) < 0.03 && Math.abs(mid.at(-1)[1] - top) < 0.06, `${ltype}: and where it runs into its folds (${mid[0][1] - top}, ${mid.at(-1)[1] - top})`);
+    return top - Math.min(...mid.map((q) => q[1]));
+  };
+  const firm = dip('box'), soft = dip('tumbled');
+  assert.ok(firm > 0.05 && firm < 0.35, 'a firm lid settles a millimetre or two: ' + firm);
+  assert.ok(soft > firm + 0.03 && soft < 0.6, 'a soft one more: ' + soft);
+});
+
+// The round the sheet turns over the front on, measured along its side edge (where nothing bows it): the points
+// where it runs neither level nor plumb, the radius of the round through them, and how far off it they lie.
+function rollOf(group, g) {
+  const edge = sheet(group, g).rows().map((r) => r.at(-1)).filter((q) => q[2] > 0 && q[1] > g.H - 4);
+  const turn = (i) => (Math.atan2(edge[i + 1][1] - edge[i][1], edge[i + 1][2] - edge[i][2]) * 180) / Math.PI; // 0 level, -90 plumb
+  // from where it first leaves the level to where it first hangs plumb
+  let i = 0;
+  while (i < edge.length - 1 && turn(i) > -1) i++;
+  const on = [edge[i]];
+  for (; i < edge.length - 1 && turn(i) > -89; i++) on.push(edge[i + 1]);
+  // the round through the first, the middle and the last of them
+  const [[, y1, z1], [, y2, z2], [, y3, z3]] = [on[0], on[on.length >> 1], on.at(-1)];
+  const d = 2 * (y1 * (z2 - z3) + y2 * (z3 - z1) + y3 * (z1 - z2));
+  const cy = ((y1 * y1 + z1 * z1) * (z2 - z3) + (y2 * y2 + z2 * z2) * (z3 - z1) + (y3 * y3 + z3 * z3) * (z1 - z2)) / d;
+  const cz = ((y1 * y1 + z1 * z1) * (y3 - y2) + (y2 * y2 + z2 * z2) * (y1 - y3) + (y3 * y3 + z3 * z3) * (y2 - y1)) / d;
+  const r = Math.hypot(y1 - cy, z1 - cz);
+  return { edge, on, r, off: Math.max(...on.map(([, y, z]) => Math.abs(Math.hypot(y - cy, z - cz) - r))), plumb: on.at(-1)[2] };
+}
+
+test('the fold over the front is a soft roll, not a crease: rounder in a softer leather', () => {
+  const roll = (ltype) => {
+    const { group, g, st } = build({ style: 'tophandle', ltype }), { on, r, off } = rollOf(group, g);
+    assert.ok(on.length >= 6, ltype + ': the roll has rows of its own: ' + on.length);
+    assert.ok(off < 0.005, ltype + ': it is one round all the way: ' + off);
+    return (r / st.thick) * 10;
+  };
+  const firm = roll('box'), plain = roll('pebbled'), soft = roll('tumbled');
+  // (as a crease it turned on one and a half thicknesses)
+  assert.ok(plain > 3.5 && plain < 4.7, 'pebbled calf rolls over on some four thicknesses: ' + plain);
+  assert.ok(firm > 2.4 && firm < plain - 0.5, 'a firm leather turns tighter: ' + firm);
+  assert.ok(soft > plain + 0.8 && soft < 6.5, 'a soft one rounder: ' + soft);
+});
+
+test('the roll clears the edge it turns over: the top edge of the front, however thick', () => {
+  // the top edge of the front, under the roll: a bead with its top level with the bag's, 0.9 of a thickness round
+  // on leather and half the fabric's thickness round on crochet
+  for (const [design, rim] of [[{ style: 'tophandle', ltype: 'box' }, 0.144], [{ style: 'tophandle' }, 0.144], [{ style: 'tophandle', ltype: 'tumbled' }, 0.144],
+    [{ style: 'crossbody', ltype: 'rib', flapT: 'pebbled' }, 0.4], [{ style: 'crossbody', ltype: 'bobble', flapT: 'box' }, 0.35], [{ style: 'tophandle', thick: 3.2 }, 0.288], [{ style: 'tophandle', thick: 1 }, 0.09]]) {
+    const { group, g } = build(design), { edge } = rollOf(group, g), near = Math.min(...edge.map(([, y, z]) => Math.hypot(y - (g.H - rim), z - g.D / 2)));
+    assert.ok(near > rim + 0.015, `${JSON.stringify(design)}: clear of the front's top edge (${near} from the middle of a bead ${rim} round)`);
+  }
+});
+
+test('a flap leaves its roll standing a little off the front and falls back to lie on it: further off in a softer leather', () => {
+  const stand = (ltype) => {
+    const { group, g, st } = build({ style: 'tophandle', ltype }), front = panel(group, 1, g), gap = (1.5 * st.thick) / 10, s = sheet(group, g), { plumb } = rollOf(group, g);
+    // how far the flap's side edge stands off the plane it would hang in, lying a thickness and a half off the front
+    const off = plumb - (g.D / 2 + gap);
+    // down its middle it comes back to the front within a few centimetres
+    let last = Infinity;
+    for (const row of s.rows()) {
+      const mid = row.filter((q) => Math.abs(q[0]) < 0.15 * g.Wt && q[2] > g.D / 2 && q[1] < g.H - 1);
+      if (!mid.length) continue;
+      const far = Math.max(...mid.map(([x, y, z]) => z - heightAt(front, x, y))), y = mid[0][1];
+      if (y > g.H - 0.45 * g.F) assert.ok(far < last + 0.012, `${ltype}: it only comes nearer the front on its way down (${far} after ${last}, at ${y})`);
+      else assert.ok(Math.abs(far - gap) < 0.07, `${ltype}: and lies on it below (${far} of ${gap}, at ${y})`);
+      last = far;
+    }
+    return off;
+  };
+  const firm = stand('box'), plain = stand('pebbled'), soft = stand('tumbled');
+  assert.ok(firm >= -1e-6 && firm < 0.06, 'a firm leather hangs all but flat from its fold: ' + firm);
+  assert.ok(plain > firm + 0.05 && plain < 0.22, 'pebbled calf stands a millimetre or so off: ' + plain);
+  assert.ok(soft > plain + 0.08 && soft < 0.42, 'a soft leather two or three: ' + soft);
+});
+
+test('a flap lies on the front: it follows the front as it wanders, a thickness and a half off it down its middle, its free corners a little further', () => {
   for (const style of ['tophandle', 'crossbody']) {
-    const { group, g, st } = build({ style }), front = panel(group, 1, g), all = meshes(group), gap = (1.5 * st.thick) / 10;
-    // the flap: the widest sheet (leather and lining on one shape) that hangs in front of the front from the top
-    const flap = all.filter((m) => !m.isInstancedMesh && !m.name && all.some((o) => o !== m && o.geometry === m.geometry)).map((m) => points(m.geometry)).filter((pts) => {
-      const zs = pts.map((p) => p[2]), ys = pts.map((p) => p[1]), xs = pts.map((p) => p[0]);
-      return pts.length > 300 && Math.min(...zs) > g.D / 2 + 0.05 && Math.max(...zs) < g.D / 2 + 3 && Math.max(...ys) > g.H - 1 && Math.max(...xs) - Math.min(...xs) > 0.7 * g.Wt;
-    }).sort((a, b) => b.length - a.length)[0];
-    assert.ok(flap, style + ' has a flap');
-    let lo = Infinity, hi = -Infinity, wander = 0;
-    for (const [x, y, z] of flap) {
-      if (y > g.H - 1 || y < 0.5) continue; // below the fold it hangs from
+    const { group, g, st } = build({ style }), front = panel(group, 1, g), gap = (1.5 * st.thick) / 10, s = sheet(group, g);
+    assert.ok(s, style + ' has a flap');
+    const tip = Math.min(...s.rows().at(-1).map((q) => q[1]));
+    let lo = Infinity, hi = -Infinity, far = -Infinity, corner = -Infinity;
+    for (const [x, y, z] of points(s.geom)) {
+      if (z < g.D / 2 || y > g.H - 1 || y < 0.5) continue; // the part that hangs before the front, below the fold
       const off = z - heightAt(front, x, y);
-      lo = Math.min(lo, off); hi = Math.max(hi, off);
+      far = Math.max(far, off);
+      if (Math.abs(x) < 0.15 * g.Wt && y < g.H - 0.45 * g.F) { lo = Math.min(lo, off); hi = Math.max(hi, off); } // (below where it leaves the roll)
+      if (Math.abs(x) > 0.42 * g.Wt && y < tip + 0.4 * g.F) corner = Math.max(corner, off);
     }
     // were the flap not to follow the front, the two would close up or part by as much as the front wanders
     assert.ok(lo > gap - 0.07, `${style}: never nearer the front than it lies (${lo}, of ${gap})`);
-    assert.ok(hi < gap + 0.07, `${style}: and never further off it (${hi}, of ${gap})`);
+    assert.ok(hi < gap + 0.07, `${style}: and down its middle never further off it (${hi}, of ${gap})`);
     assert.ok(hi - lo > 0.01, `${style}: with a slight wander of its own (${hi - lo})`);
+    // nothing holds its free corners to the front: they stand off a millimetre or two more
+    assert.ok(corner > gap + 0.04, `${style}: its free corners stand a little off the front (${corner}, of ${gap})`);
+    assert.ok(far < gap + 0.6, `${style}: but nowhere does it stick out (${far})`);
   }
+});
+
+// the most the sheet turns from one row to the next down its middle, in degrees
+function sharpest(sp) {
+  let most = 0;
+  for (let i = 1; i < sp.length - 1; i++) {
+    const a = Math.atan2(sp[i][1] - sp[i - 1][1], sp[i][2] - sp[i - 1][2]), b = Math.atan2(sp[i + 1][1] - sp[i][1], sp[i + 1][2] - sp[i][2]);
+    let d = Math.abs(b - a);
+    if (d > Math.PI) d = 2 * Math.PI - d;
+    most = Math.max(most, (d * 180) / Math.PI);
+  }
+  return most;
+}
+const lengthOf = (sp) => sp.reduce((sum, q, i) => (i ? sum + dist(q, sp[i - 1]) : 0), 0);
+test('opened, the sheet bends in a curve from the back to the tip: there is no line across it that it turns on', () => {
+  for (const design of [...SHEETS, { style: 'crossbody', ltype: 'tumbled' }, { style: 'tophandle', ltype: 'box', clasp: 'turnlock' }]) {
+    const { group, g, bag } = build(design), s = sheet(group, g), flat = lengthOf(s.spine());
+    assert.ok(sharpest(s.spine()) > 12, 'shut, it turns sharply over the back');
+    for (const v of [0.75, 1]) {
+      bag.pose(v);
+      const sp = s.spine(), turn = sharpest(sp.slice(v < 1 ? sp.findIndex((q) => q[1] > g.H + 0.5) : 0));
+      // (hinged, it turned 112 degrees at one row and 69 at another)
+      assert.ok(turn < 15, `${design.style}, open ${v}: it turns ${turn} degrees from one row to the next`);
+      // (to a hair: the bows it has from lying on the bag go with it round the bend)
+      assert.ok(Math.abs(lengthOf(sp) - flat) < 0.03 * flat, `${design.style}, open ${v}: and is as long as it was (${lengthOf(sp)} of ${flat})`);
+    }
+    // the lid stands up from the back and the flap rises on above it
+    const top = Math.max(...s.spine().map((q) => q[1]));
+    assert.ok(top > g.H + 0.7 * (g.D + g.F), `${design.style}: it stands open over the bag (${top - g.H} up)`);
+    bag.pose(0);
+  }
+});
+
+test("the sheet's inside takes no shadow, yet throws one: the soft shadow would darken the inside of its curve in ragged bands", () => {
+  // (the shadow is a blurred one: inside a curve it takes the leather round a spot for something in front of it)
+  for (const design of [{ style: 'tophandle' }, { style: 'crossbody', lining: 'canvas' }, { style: 'crossbody', flapT: 'bobble' }, { style: 'crossbody', ltype: 'rib' }]) {
+    const { group, g } = build(design), s = sheet(group, g), skins = meshes(group).filter((m) => m.geometry === s.geom), name = JSON.stringify(design);
+    assert.equal(skins.length, 2, name + ': two skins on one shape, the grain side and the inside');
+    const out = skins.find((m) => m.material.side === THREE.FrontSide), inside = skins.find((m) => m.material.side === THREE.BackSide);
+    assert.ok(out && inside, name + ': one seen from outside, one from inside');
+    assert.ok(out.castShadow && out.receiveShadow, name + ': the grain side throws and takes shadow');
+    assert.ok(inside.castShadow, name + ': the inside throws shadow too, so an open flap still shades the floor behind it');
+    assert.equal(inside.receiveShadow, false, name + ': and takes none');
+    // a material drawn both with and without shadow is set up again at every change from one to the other
+    for (const m of meshes(group)) if (m.material === inside.material) assert.equal(m.receiveShadow, false, name + ": the inside's material is on nothing that takes shadow");
+  }
+});
+
+test('on its way open the sheet never passes through the bag: nothing of it is inside, bar the lid settling into the mouth', () => {
+  for (const design of [{ style: 'tophandle' }, { style: 'crossbody', ltype: 'tumbled' }, { style: 'twohandle', clasp: 'turnlock' }, { style: 'crossbody', F: 30, D: 3, ltype: 'single' }, { style: 'tophandle', F: 5, D: 25 }]) {
+    const { group, g, bag } = build(design), s = sheet(group, g);
+    for (const v of [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.85, 1]) {
+      bag.pose(v);
+      for (const [x, y, z] of points(s.geom)) {
+        assert.ok(!(y < g.H - 0.5 && Math.abs(z) < g.D / 2 - 0.05 && Math.abs(x) < g.Wt / 2 - 0.05), `${JSON.stringify(design)}, open ${v}: inside the bag at ${[x, y, z].map((n) => n.toFixed(2))}`);
+      }
+    }
+    bag.pose(0);
+  }
+});
+
+test("half open, a soft leather's flap hangs lower than a firm one's", () => {
+  const tip = (ltype) => {
+    const { group, g, bag } = build({ style: 'crossbody', ltype }), s = sheet(group, g);
+    bag.pose(0.65);
+    return s.spine().at(-1)[1];
+  };
+  const firm = tip('box'), soft = tip('tumbled');
+  assert.ok(soft < firm - 0.5, `tumbled leather's tip hangs at ${soft}, box calf's at ${firm}`);
+});
+
+test("opened, the flap's free corners hang a little lower than its middle", () => {
+  const { group, g, bag } = build({ style: 'crossbody', FR: 0 }), s = sheet(group, g);
+  bag.pose(0.65);
+  const last = s.rows().at(-1), mid = last[last.length >> 1][1], side = Math.min(last[0][1], last.at(-1)[1]);
+  assert.ok(side < mid - 0.15 && side > mid - 4, `its corners are at ${side}, its middle at ${mid}`);
+  assert.ok(Math.abs(last[0][1] - last.at(-1)[1]) < 1e-6, 'both alike');
+});
+
+test('what is on the sheet goes with it as it bends: its cut edge, its stitches, the lock and the handles', () => {
+  const { group, g, bag } = build({ style: 'tophandle', clasp: 'turnlock' }), s = sheet(group, g), on = s.mesh.parent;
+  const row = named(group, 'stitches').find((r) => r.parent === on);
+  assert.ok(row && row.count > 60, "the flap's stitches are on the sheet");
+  // the cut edge: whatever else of leather is on the sheet's piece
+  const edges = on.children.filter((o) => o.isMesh && !o.isInstancedMesh && !o.name && o.geometry !== s.geom);
+  assert.ok(edges.length >= 1, 'so is its cut edge');
+  const patches = named(group, 'contact shade');
+  assert.equal(patches.length, 3);
+  const check = (when) => {
+    group.updateMatrixWorld(true);
+    for (const st of instances(row)) assert.ok(s.near(st.at) < 0.5, `${when}: a stitch is ${s.near(st.at)} from the leather`);
+    for (const m of edges) points(m.geometry).forEach((q, i) => { if (i % 9 === 0) assert.ok(s.near(new THREE.Vector3(...q)) < 0.5, `${when}: the edge is ${s.near(new THREE.Vector3(...q))} from the leather`); });
+    for (const m of patches) assert.ok(s.near(middle(m)) < 0.5, `${when}: a fitting is ${s.near(middle(m))} from the leather`);
+  };
+  check('shut');
+  for (const v of [0.5, 1]) { bag.pose(v); check('open ' + v); }
+  bag.pose(0);
+});
+
+test('a fitting does not bend with the leather: the lock plate and the handles ride on it whole', () => {
+  const { group, g, bag } = build({ style: 'tophandle', clasp: 'turnlock' });
+  const rigid = meshes(group).filter((m) => m.material.metalness === 1 && !m.material.bumpMap);
+  const shut = rigid.map((m) => Array.from(m.geometry.attributes.position.array));
+  bag.pose(1);
+  rigid.forEach((m, i) => assert.deepEqual(Array.from(m.geometry.attributes.position.array), shut[i], 'its shape is as it was'));
+  bag.pose(0);
+});
+
+// everything about where the bag's pieces are: each shape's points, each row's stitches, each fitting's place
+const state = (group) => {
+  group.updateMatrixWorld(true);
+  return meshes(group).map((m) => [Array.from(m.geometry.attributes.position.array), m.isInstancedMesh ? Array.from(m.instanceMatrix.array) : null, Array.from(m.matrixWorld.elements), m.geometry.boundingBox ? [m.geometry.boundingBox.min.toArray(), m.geometry.boundingBox.max.toArray()] : null]);
+};
+test('shut again, everything lies exactly as it lay', () => {
+  for (const design of [{ style: 'tophandle', clasp: 'turnlock', charm: 'tag', logo: 'serif' }, { style: 'crossbody', clasp: 'snap', flapT: 'bobble', logo: 'badge', finish: 'plate' }, { style: 'twohandle', quilt: 4 }]) {
+    const { group, bag } = build(design), before = state(group);
+    bag.pose(1);
+    const open = state(group);
+    assert.notDeepEqual(open, before, 'open, it has moved');
+    bag.pose(0.4);
+    bag.pose(0);
+    assert.deepEqual(state(group), before, design.style);
+  }
+});
+
+test("the bounds of everything on the sheet follow it, so the view is framed on the open bag and none of it is cut from the picture", () => {
+  const { group, g, bag } = build({ style: 'tophandle', clasp: 'turnlock' }), s = sheet(group, g), on = s.mesh.parent;
+  bag.pose(1);
+  group.updateMatrixWorld(true);
+  for (const m of on.children.filter((o) => o.isMesh)) {
+    const box = m.geometry.boundingBox.clone().expandByScalar(1e-4);
+    const pts = m.isInstancedMesh ? instances(m).map((i) => i.at) : points(m.geometry).map((q) => new THREE.Vector3(...q));
+    for (const q of pts) assert.ok(box.containsPoint(q), (m.name || 'a piece') + ' is inside its bounds');
+    assert.ok(m.geometry.boundingSphere.radius > 0);
+  }
+  assert.ok(s.geom.boundingBox.max.y > g.H + 0.7 * (g.D + g.F), 'the sheet is measured where it stands');
+});
+
+test('a charm on the flap goes up with it and keeps hanging straight down', () => {
+  const { group, g, bag } = build({ style: 'crossbody', charm: 'disc' });
+  const ring = meshes(group).find((m) => m.geometry.type === 'TorusGeometry' && m.geometry.parameters.radius === 0.7), charm = ring.parent;
+  const at = () => { group.updateMatrixWorld(true); return new THREE.Vector3().setFromMatrixPosition(charm.matrixWorld); };
+  const shut = at();
+  bag.pose(1);
+  const up = at(), q = charm.getWorldQuaternion(new THREE.Quaternion());
+  assert.ok(up.y > shut.y + 5, 'it has gone up with the flap: ' + (up.y - shut.y));
+  assert.ok(Math.abs(q.w) > 1 - 1e-9, 'and hangs straight');
+  bag.pose(0);
+  assert.ok(at().distanceTo(shut) < 1e-9, 'and comes back');
+});
+
+test('bobbles on a bobble-stitch flap stand on the level lid and on the hanging flap, not on its folds, and go with it', () => {
+  const { group, g, bag } = build({ style: 'crossbody', flapT: 'bobble' }), s = sheet(group, g);
+  assert.ok(s, 'a crochet flap is one sheet too');
+  const sets = s.mesh.parent.children.filter((o) => o.isInstancedMesh && o.castShadow && o.count > 3);
+  assert.ok(sets.length >= 1, 'its bobbles are on the sheet');
+  let lid = 0, flap = 0;
+  for (const set of sets) for (const b of instances(set)) {
+    const n = b.z.clone().normalize();
+    assert.ok(Math.max(n.y, n.z) > 0.97, 'it stands on the lid or on the flap, not on a fold: ' + n.toArray());
+    if (n.y > n.z) lid++; else flap++;
+    assert.ok(s.near(b.at) < 0.6, 'on the fabric');
+  }
+  assert.ok(lid >= 2 && flap >= 6, `${lid} on the lid, ${flap} on the flap`);
+  bag.pose(1);
+  for (const set of sets) for (const b of instances(set)) assert.ok(s.near(b.at) < 0.6, 'still on the fabric when the bag is open: ' + s.near(b.at));
+  bag.pose(0);
 });
 
 const colours = (m) => Array.from(m.geometry.attributes.color.array);
@@ -144,7 +450,7 @@ test("a handle's loops and the lock's plate each stand in a patch of shade", () 
 
 test('each patch lies on the leather, turns with the piece it is on, and takes no part in the shadow', () => {
   const { group, g, bag } = build({ style: 'tophandle', clasp: 'turnlock' }), patches = named(group, 'contact shade');
-  const loops = patches.filter((m) => middle(m).y > g.H), lock = patches.filter((m) => middle(m).y < g.H);
+  const loops = patches.filter((m) => middle(m).y > g.H - 1), lock = patches.filter((m) => middle(m).y < g.H - 1);
   assert.equal(loops.length, 2);
   assert.equal(lock.length, 1);
   for (const m of patches) {
@@ -154,7 +460,12 @@ test('each patch lies on the leather, turns with the piece it is on, and takes n
   // the loops' patches: on top of the lid, one either side of the middle; the lock's: on the flap, at its middle
   const xs = loops.map((m) => middle(m).x).sort((a, b) => a - b);
   assert.ok(xs[0] < -1 && Math.abs(xs[0] + xs[1]) < 1e-6, 'a patch under each loop: ' + xs);
-  for (const m of loops) assert.ok(middle(m).y - g.H > 0 && middle(m).y - g.H < 0.6, 'just over the lid: ' + (middle(m).y - g.H));
+  // (the lid has settled a little under them: the leather under each is the sheet's nearest point in plan)
+  const lid = points(sheet(group, g).geom).filter((q) => q[1] > g.H - 1 && Math.abs(q[2]) < g.D / 2 - 0.5);
+  for (const m of loops) {
+    const c = middle(m), under = lid.reduce((a, b) => (Math.hypot(b[0] - c.x, b[2] - c.z) < Math.hypot(a[0] - c.x, a[2] - c.z) ? b : a));
+    assert.ok(c.y - under[1] > -0.01 && c.y - under[1] < 0.1, 'just over the lid: ' + (c.y - under[1]));
+  }
   assert.ok(Math.abs(middle(lock[0]).x) < 0.2 && middle(lock[0]).z > g.D / 2 + 0.1, 'on the flap');
   const shut = patches.map((m) => middle(m));
   bag.pose(1);

@@ -31,12 +31,18 @@ export function spanAt(poly, y) {
   }
   return [lo, hi];
 }
+// The same, kept from one call to the next while the height asked for stays the same: a grid asks for a whole row
+// of points at one height.
+function spanOf(poly) {
+  let at = NaN, span = [Infinity, -Infinity];
+  return (y) => { if (y !== at) { span = spanAt(poly, y); at = y; } return span; };
+}
 // How far the panel with this outline bows out at (x, y), puff being the most it bows, in the middle.
 export function bulge(poly, puff) {
-  const [y0, y1] = yRange(poly);
+  const [y0, y1] = yRange(poly), span = spanOf(poly);
   return (x, y) => {
     if (!(puff > 0) || !(y > y0 && y < y1)) return 0;
-    const [lo, hi] = spanAt(poly, y);
+    const [lo, hi] = span(y);
     return hi > lo ? puff * swell((x - lo) / (hi - lo)) * swell((y - y0) / (y1 - y0)) : 0;
   };
 }
@@ -288,10 +294,10 @@ export function edgeBand(edge, inside, fits, { width = 1, dark = 0.55, lean = [0
 // Quilting: lines stitched diagonally across a panel, q cm apart along its width, the leather between them
 // puffed up into diamonds by up to depth. Nothing puffs within fade cm of the outline, where the panel is seamed.
 export function quiltLift(poly, q, depth, fade) {
-  const [y0, y1] = yRange(poly);
+  const [y0, y1] = yRange(poly), span = spanOf(poly);
   return (x, y) => {
     if (!(q > 0 && depth > 0)) return 0;
-    const [lo, hi] = spanAt(poly, y), edge = Math.min(x - lo, hi - x, y - y0, y1 - y);
+    const [lo, hi] = span(y), edge = Math.min(x - lo, hi - x, y - y0, y1 - y);
     if (!(edge > 0)) return 0;
     const a = (x - y) / q, b = (x + y) / q;
     return depth * swell(a - Math.floor(a)) * swell(b - Math.floor(b)) * smooth(edge / fade);
