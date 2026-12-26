@@ -4,7 +4,7 @@ import { downloadBlob, buildDXF, printTiles } from './exports.js';
 import { STYLES, STYLE_NAMES, SL, MAT, EDGE, THICK, PITCH, SEAM_TIPS, LNAME, DEFAULTS, CONE_M, hasFlap as flapStyle, chainStyles, sliderFor, PARTS, partName, partsFor, leatherOf, isMixed, isCrochet, paletteOf, nearestColour, colourName, MIXES } from './data.js';
 import { sanitize } from './design.js';
 import { buildBag, disposeTree, resetLogos } from './bag3d.js';
-import { studioEnvironment, frameTop, STAND_TOP, GROUND_R, GROUND_Y, KEY, keyLight, RIM, dirOf, FLOOR_SHADE, groundUniforms, setGroundShadow, fadeGroundShadow } from './studio.js';
+import { studioEnvironment, frameTop, STAND_TOP, GROUND_R, GROUND_Y, KEY, keyLight, RIM, dirOf, FLOOR_SHADE, groundUniforms, setGroundShadow, fadeGroundShadow, EXPOSURE, AMBIENT, HEAD } from './studio.js';
 import { frameTime, easeShare } from './motion.js';
 import { FINGER, CATCH, dotRad, topDotOut, nearestDot, cornerDot, sideDotY } from './dots.js';
 import { leatherThumbs, initLeathers, syncLeathers } from './leather-view.js';
@@ -47,8 +47,8 @@ function init3D(){
   // and it is broad, so its shadow is soft: the flap's on the front, the handles' on the lid, the bag's on the stand.
   // build3D sets it for each bag (keyLight). A light from behind picks out the far edges, and lifts the back (RIM).
   const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(32,1,1,2000);
-  scene.add(new THREE.HemisphereLight(0xffffff,0xd9d0c4,0.08));
-  scene.environment=studioEnvironment(renderer);renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=0.74;
+  scene.add(new THREE.HemisphereLight(0xffffff,0xd9d0c4,AMBIENT));
+  scene.environment=studioEnvironment(renderer);renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=EXPOSURE;
   const sun=new THREE.SpotLight(0xfff6ea,1,0,KEY.cone*Math.PI/180,1,1);sun.castShadow=true;sun.shadow.mapSize.set(512,512);sun.shadow.radius=8;sun.shadow.focus=0.7;
   sun.shadow.bias=-0.0006;sun.shadow.normalBias=0.03;scene.add(sun);scene.add(sun.target);
   const rim=new THREE.DirectionalLight(0xffffff,RIM.light);rim.position.set(...dirOf(RIM.az,RIM.el).map(v=>v*100));scene.add(rim);
@@ -91,7 +91,7 @@ function init3D(){
    if(R3.open!==R3.openTo&&R3.bag){
     const d=R3.openTo-R3.open,step=calm()?1:dt/1.15;
     R3.open=Math.abs(d)<=step?R3.openTo:R3.open+Math.sign(d)*step;
-    R3.bag.pose(R3.open);head.intensity=0.5*R3.open;recast();
+    R3.bag.pose(R3.open);head.intensity=HEAD*R3.open;recast();
     if(!R3.open)buildHandles(geo(st)); // shut again: the shape dots come back
    }
    if(R3.fly){const f=R3.fly;f.u=Math.min(1,f.u+(calm()?1:dt/0.9));const k=smooth(f.u);
@@ -164,7 +164,7 @@ function reshapeBtn(){$('vHandles').setAttribute('aria-pressed',!!R3&&R3.showH&&
 function setOpen(on){
  if(!R3||!R3.bag||!!R3.openTo===!!on)return;
  R3.openTo=on?1:0;
- if(calm()){R3.open=R3.openTo;R3.bag.pose(R3.open);R3.head.intensity=0.5*R3.open;recast()}
+ if(calm()){R3.open=R3.openTo;R3.bag.pose(R3.open);R3.head.intensity=HEAD*R3.open;recast()}
  camTo(on?'inside':R3.view);
  buildHandles(geo(st));openBtn();reshapeBtn();hint();
 }

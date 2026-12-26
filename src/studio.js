@@ -35,7 +35,9 @@ export const GROUND_R = 160, GROUND_Y = STAND_TOP - 1.6;
 // which it lights `light` strong. It stands close, as a photographer sets a softbox, so its light falls off across
 // the bag: the corner nearest it is lit `fall` times as much as the farthest, and a flat panel is not one flat tone.
 // Its light is a cone `cone` degrees to each side of where it points, wide enough to take in the whole bag.
-export const KEY = { az: -38, el: 50, light: 1.25, fall: 2, cone: 50 };
+// It is strong enough to give the bag's front about as much light as the whole room does: the room lights from all
+// round and throws no shadow, and while it did two thirds of the work a bag had hardly a shaded side.
+export const KEY = { az: -38, el: 50, light: 2.25, fall: 2, cone: 50 };
 // That lamp for a bag whose middle is at `cen` and which reaches `r` from it: where it stands (three of those and a
 // little more away, so every bag is lit alike), and its numbers as three.js takes them. Its light is nothing at
 // `distance` and falls off as (1 - d / distance) ^ decay on the way. The shadow's picture ends at `distance` too,
@@ -47,6 +49,11 @@ export function keyLight(cen, r) {
   const decay = Math.log(KEY.fall) / Math.log((GROUND_R + half) / (GROUND_R - half)), distance = d + GROUND_R;
   return { position: cen.map((v, i) => v + d * u[i]), distance, decay, intensity: KEY.light / Math.pow(1 - d / distance, decay), near: 10 };
 }
+
+// How the picture is exposed: for the lamp and the room together, so the lit front of a bag comes out as bright as
+// its leather is. And the two lesser lights whose strength goes with that: a faint light from all round (white from
+// above, warm from below), and the light on the camera, which comes up as the bag opens to show its inside.
+export const EXPOSURE = 0.54, AMBIENT = 0.11, HEAD = 0.68;
 
 // The ground shows nothing but the bag's shadow, so how deep the shadow is at a spot stands for how much of the lamp's
 // light the bag kept from it: FLOOR_SHADE deep where the lamp lights the ground as it does under the bag's middle,
@@ -104,7 +111,7 @@ export function fadeGroundShadow(shader, u) {
 // A second light, far off behind the bag on the lamp's side and above, which casts no shadow: it picks out the far
 // edges, and when the bag is turned round it lifts the back, which the lamp does not reach, to about four tenths of
 // what the lamp gives the front, so the back can still be read.
-export const RIM = { az: -148, el: 32.5, light: 0.36 };
+export const RIM = { az: -148, el: 32.5, light: 0.6 };
 // How high the picture of the bag reaches, for the camera to fit. `allTop` is the top of everything, a shoulder
 // strap included; `bagTop` and `bagBase` are the bag without one. Shut, the picture takes in six tenths of the
 // bag's height of strap and lets the rest go out of the top, so the bag fills the view. Open, pass what that came

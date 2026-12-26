@@ -23,13 +23,22 @@ function tex(canvas, type, srgb) {
 // time a material of its kind is drawn: on the bag, on a swatch or on a sample. So the materials here are of as few
 // kinds as their looks allow. Every leather carries the same set: its hollows, and a glaze that follows the grain
 // and thins in the hollows. One that has no hollows takes this plain white picture for them, which leaves the
-// light as it is; one that has no glaze has a glaze of no strength. Python is a kind of its own for its markings,
-// and the soft ones (suede and yarn, which catch the light in another way) are a third.
+// light as it is; one that has no glaze has a thin, rough coat for its lustre. Python is a kind of its own for its
+// markings, and the soft ones (suede and yarn, which catch the light in another way) are a third.
 const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
 
 // How closely the glaze follows the grain: it lies over big scales and dips between them, but smooths over
 // tiny ones, which then shine together as one surface instead of glittering one by one.
 const FOLLOW = { lizard: 0.15, stingray: 0.35 };
+
+// A matte leather is not a dead surface: finished calfskin has a soft lustre, a broad sheen that moves over a panel
+// as the bag turns. Drawn with none, pebbled calf read as felt. So a leather with less glaze than `coat` takes a coat
+// that thin all the same, a rough one, which spreads the lamp's light where a glaze would mirror the lamp: `rough`
+// on a leather with no finish at all, and finer by `finer` of whatever glaze the leather has. A glazed leather keeps
+// its own glaze, sharp enough to mirror the room, and the soft ones take none.
+export const LUSTRE = { coat: 0.3, rough: 0.42, finer: 0.5 };
+const GLAZE = 0.16; // how rough a true glaze is
+const coatOf = (L, soft) => (soft ? [0, GLAZE] : L.clear >= LUSTRE.coat ? [L.clear, GLAZE] : [LUSTRE.coat, LUSTRE.rough - LUSTRE.finer * L.clear]);
 
 // A python's markings, laid over the dye: one picture for every python material, as it is the same for all dyes.
 // It covers MARKS.tiles repeats of the grain each way, so the material's shader looks it up that much more slowly
@@ -56,6 +65,7 @@ function withMarkings(m, type) {
 // A new material (with its own textures, which disposeMaterial frees) for leather or crochet type in colour col.
 export function leatherMaterial(type, col, side = THREE.FrontSide) {
   const L = MAT[type], soft = type === 'suede' || !!L.crochet, normal = tex(normalOf(type), type), ao = aoOf(type), hollows = ao ? tex(ao, type) : WHITE;
+  const [clearcoat, clearcoatRoughness] = coatOf(L, soft);
   const m = new THREE.MeshPhysicalMaterial({
     map: tex(grainCanvas(type, col), type, true),
     normalMap: normal,
@@ -63,8 +73,8 @@ export function leatherMaterial(type, col, side = THREE.FrontSide) {
     aoMap: hollows,
     roughness: 1,
     metalness: 0,
-    clearcoat: L.clear,
-    clearcoatRoughness: 0.16,
+    clearcoat,
+    clearcoatRoughness,
     envMapIntensity: soft ? 0.85 : 1,
     side,
   });

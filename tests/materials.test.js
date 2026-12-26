@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { MAT } from '../src/data.js';
-import { leatherMaterial, disposeMaterial } from '../src/leather-material.js';
+import { leatherMaterial, disposeMaterial, LUSTRE } from '../src/leather-material.js';
 
 // just enough of a browser's canvas for a material's pictures to be made here: nothing is drawn on it
 const pixels = (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) });
@@ -59,10 +59,36 @@ test('a leather is lit as it was: with no hollows its hollows are plain white, w
   for (const k of ['box', 'vegtan']) assert.ok(white(mat(k).clearcoatMap), k + ': its glaze is whole all over');
   for (const k of ['pebbled', 'croc', 'gator', 'python', 'rib']) { assert.ok(mat(k).aoMap.image.width >= 512, k + ' keeps its hollows'); }
   for (const k of ['croc', 'gator', 'python', 'fine']) assert.equal(mat(k).clearcoatMap, mat(k).aoMap, k + ': the glaze still thins in the hollows');
-  for (const k of Object.keys(MAT)) assert.equal(mat(k).clearcoat, MAT[k].clear, k + ': as glazed as it was');
-  assert.equal(mat('pebbled').clearcoat, 0);
-  assert.equal(mat('tumbled').clearcoat, 0);
   for (const k of ['suede', 'rib', 'single', 'bobble']) assert.equal(mat(k).clearcoatNormalMap, null, k + ' is soft: no glaze to follow the grain');
+});
+// A matte leather is not a dead surface. Finished calfskin has a soft lustre, a broad sheen that moves over a panel
+// as the bag turns; drawn with none, pebbled calf read as felt, or card. So a leather with little or no glaze takes
+// a thin coat all the same, a rough one, which spreads the lamp's light where a glaze would mirror the lamp. A glazed
+// leather keeps its own glaze, and suede and yarn, whose nap catches the light in its own way, take none.
+const GLAZED = ['box', 'croc', 'python', 'lizard', 'stingray', 'gator'], MATTE = ['pebbled', 'tumbled', 'ostrich', 'vegtan', 'fine'], SOFT = ['suede', 'rib', 'single', 'bobble'];
+test('every material is glazed, matte or soft', () => {
+  assert.deepEqual([...GLAZED, ...MATTE, ...SOFT].sort(), Object.keys(MAT).sort());
+  for (const k of GLAZED) assert.ok(MAT[k].clear >= LUSTRE.coat, k);
+  for (const k of MATTE) assert.ok(MAT[k].clear < LUSTRE.coat, k);
+});
+test('a leather with little or no glaze takes a soft lustre: a thin coat, rough enough to spread the light', () => {
+  for (const k of MATTE) {
+    assert.equal(mat(k).clearcoat, LUSTRE.coat, k + ': as thin a coat as any');
+    assert.ok(mat(k).clearcoatRoughness >= 0.28 && mat(k).clearcoatRoughness <= 0.45, `${k}: ${mat(k).clearcoatRoughness}`);
+  }
+  assert.ok(LUSTRE.coat >= 0.2 && LUSTRE.coat <= 0.35, 'a lustre, not a glaze: ' + LUSTRE.coat);
+  // the less finish a leather has, the broader its sheen
+  const rough = (k) => mat(k).clearcoatRoughness;
+  assert.ok(rough('pebbled') === rough('tumbled') && rough('pebbled') > rough('ostrich') && rough('ostrich') > rough('vegtan') && rough('vegtan') > rough('fine'), MATTE.map(rough).join(' '));
+});
+test('a glazed leather keeps its glaze as it was, sharp enough to mirror the room', () => {
+  for (const k of GLAZED) {
+    assert.equal(mat(k).clearcoat, MAT[k].clear, k);
+    assert.equal(mat(k).clearcoatRoughness, 0.16, k);
+  }
+});
+test('suede and yarn take no coat', () => {
+  for (const k of SOFT) assert.equal(mat(k).clearcoat, 0, k);
 });
 test('the plain white picture is one for all materials, and stays when a material is let go', () => {
   const white = mat('box').aoMap, freed = [];
