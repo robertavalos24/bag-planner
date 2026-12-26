@@ -284,6 +284,22 @@ test('a light from behind lifts the back of the bag to between three and five te
   assert.ok(dirOf(RIM.az, RIM.el)[0] < 0, "from the lamp's side: the right of the bag stays the shaded side");
 });
 
+// A level face, such as the top of a lid, mirrors that light forwards. A glazed, scaled leather throws it back in
+// pin points: while the mirror image lay 16° from the three-quarter view, the view every bag opens in, the top of a
+// crocodile or alligator lid glittered white there. So the mirror image keeps well away from every view the planner
+// offers of a shut bag. (Looking inside, the lid is lifted, and no level face of the outside shows.)
+const VIEWS = Object.fromEntries([...readFileSync(new URL('../src/main.js', import.meta.url), 'utf8').match(/const VIEWS=\{([^}]*)\}/)[1]
+  .matchAll(/(\w+):\[([^\]]*)\]/g)].map(([, name, at]) => [name, at.split(',').map(Number)]));
+const apart = (a, b) => (Math.acos(Math.min(1, a.reduce((sum, v, i) => sum + v * b[i], 0) / Math.hypot(...a) / Math.hypot(...b))) * 180) / Math.PI;
+test("the light from behind does not mirror off a level lid into the planner's views of a shut bag", () => {
+  assert.deepEqual(Object.keys(VIEWS), ['front', 'side', 'three', 'top', 'inside'], 'the views main.js offers');
+  const [x, y, z] = dirOf(RIM.az, RIM.el), mirrored = [-x, y, -z]; // where a level face throws that light
+  for (const name of ['front', 'side', 'three', 'top']) {
+    const off = apart(VIEWS[name], mirrored);
+    assert.ok(off > 30, `${name}: the mirror image is ${off.toFixed(1)}° off`);
+  }
+});
+
 // ---------- the balance of the lamp and the room ----------
 // The room lights the bag from all round and throws no shadow; the lamp lights it from one side. While the room did
 // two thirds of the work a bag had no shaded side to speak of: its front and its gusset came out nearly alike, as
