@@ -309,6 +309,19 @@ test("the sheet's inside takes no shadow, yet throws one: the soft shadow would 
   }
 });
 
+test('the grain side of the sheet is drawn before the rest of the bag: what a shut flap and lid hide is then not lit only to be painted over', () => {
+  // (pieces of one leather are drawn in the order they were made, the front panel first: a flap drawn after it costs
+  // the lighting of the whole front, then its own. What is drawn first hides what is behind it before it is lit.)
+  for (const design of [...SHEETS, { style: 'crossbody', flapT: 'vegtan' }, { style: 'tophandle', flapT: 'bobble' }, { style: 'crossbody', ltype: 'suede', lining: 'canvas' }]) {
+    const { group, g } = build(design), s = sheet(group, g), name = JSON.stringify(design);
+    // (what is see-through, the shades and the floor's shadow, is drawn after all that is not, in an order of its own)
+    const out = meshes(group).find((m) => m.geometry === s.geom && m.material.side === THREE.FrontSide), rest = meshes(group).filter((m) => m !== out && !m.material.transparent);
+    assert.ok(out && !out.material.transparent && rest.length > 10, name + ': the grain side of the sheet, and the rest of the bag that is not see-through');
+    const before = Math.min(...rest.map((m) => m.renderOrder));
+    assert.ok(out.renderOrder < before, `${name}: the sheet's place in the drawing (${out.renderOrder}) is before that of everything else (${before} at the earliest)`);
+  }
+});
+
 test('on its way open the sheet never passes through the bag: nothing of it is inside, bar the lid settling into the mouth', () => {
   for (const design of [{ style: 'tophandle' }, { style: 'crossbody', ltype: 'tumbled' }, { style: 'twohandle', clasp: 'turnlock' }, { style: 'crossbody', F: 30, D: 3, ltype: 'single' }, { style: 'tophandle', F: 5, D: 25 }]) {
     const { group, g, bag } = build(design), s = sheet(group, g);

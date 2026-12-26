@@ -649,7 +649,10 @@ export function buildBag(st, group) {
       // Its two sides are two skins on the one shape, in unlined crochet too. The inside throws a shadow, as the
       // grain side does, but takes none: the shadow is a blurred one, which inside a curve takes the leather round
       // a spot for something in front of it, and would darken the inside of the bent flap in ragged bands.
-      add(skin, leather('flap'), true, sheet.group);
+      // The grain side is drawn before the rest of the bag: pieces of one leather are drawn in the order they were
+      // made, the front first, and a flap drawn after the front costs the lighting of all the front it hides, then
+      // its own (a fifth of a drawing where there is no graphics card). Drawn first, it hides that before it is lit.
+      add(skin, leather('flap'), true, sheet.group).renderOrder = -1;
       add(skin, isC('flap') && st.lining === 'none' ? leather('flap', THREE.BackSide) : lining('flap', THREE.BackSide, '|bare'), true, sheet.group).receiveShadow = false;
       // the piece's cut edge, at the middle of its thickness: from the top of the back along one side of the lid,
       // down and round the flap, and back along the other side
