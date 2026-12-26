@@ -19,7 +19,7 @@ function shade(hex, amt) {
 
 // a piece W × H cm with rounded corners, laid over a roll so the light runs across it; its uv is in cm from
 // its middle, so a centred grain (an alligator's belly) has its middle row of scales down the middle
-function pieceGeometry() {
+export function pieceGeometry() {
   const g = new THREE.PlaneGeometry(W, H, 80, 60), p = g.attributes.position, uv = g.attributes.uv, r = CORNER;
   for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) - 0.5) * W, (uv.getY(i) - 0.5) * H);
   for (let i = 0; i < p.count; i++) {
@@ -33,6 +33,8 @@ function pieceGeometry() {
   }
   g.computeVertexNormals();
   g.setAttribute('uv2', uv); // the grain's hollows (ambient occlusion) are read through a second uv set
+  // a leather with a picture over its dye reads how worn each point is (burnish.js): a sample is as dyed to its edge
+  g.setAttribute('wear', new THREE.BufferAttribute(new Float32Array(p.count), 1));
   return g;
 }
 

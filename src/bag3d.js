@@ -15,7 +15,8 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { MAT, isCrochet, hasFlap, leatherOf, thickOf } from './data.js';
 import { roundPoly, subPath } from './geometry.js';
 import { geo, flapOutline, flapStitch, frontStitch, backStitch, springPoint, topPath, sidePath, topAt, logoPlace, hasChain } from './pattern.js';
-import { leatherMaterial, bobbleMaterial, bobbleShadowMaterial, disposeMaterial, withUv2 } from './leather-material.js';
+import { leatherMaterial, bobbleMaterial, bobbleShadowMaterial, disposeMaterial, withUv2, withWear, burnishes } from './leather-material.js';
+import { EDGE, edgeWear, bandWear } from './burnish.js';
 import { BOBBLE, bobbleSites, bobbleMeshes, placeBobbles } from './bobbles.js';
 import { SHADOW_Y, KEY, dirOf } from './studio.js';
 import { sheetProfile, pliableSheet, sheetRows, sheetGeometry, softness } from './pliable.js';
@@ -248,6 +249,13 @@ export function buildBag(st, group) {
   const e = st.edge / 10, D = g.D, H = g.H, W2 = g.Wt / 2, OFF = 0.012, backPart = flap ? 'flap' : 'body';
   const typeOf = (part) => leatherOf(st, part).t, isC = (part) => isCrochet(typeOf(part)), tk = (part) => thickOf(st, part) / 10;
   const q = st.quilt > 0 && !isC('body') ? st.quilt : 0; // crochet is never quilted
+  // Leather that burnishes darkens towards its cut edges (burnish.js). burn: whether a part's leather does. worn: a
+  // piece of that part is given its wear; cut(x, y, z) says which stretches of its outline are cut edges (all of
+  // it, if not given). cellsFor: such a piece is meshed finely enough to show it, no cell wider than the burnish
+  // reaches. The seams of a bag sewn edge to edge are cut edges; welted or turned, they are sewn inside the bag.
+  const burn = (part) => burnishes(typeOf(part)), sewnIn = st.seamType !== 'edge';
+  const worn = (geom, part, cut = null) => { if (burn(part)) edgeWear(geom, { cut }); return geom; };
+  const cellsFor = (part, n, len) => (burn(part) ? Math.max(n, Math.ceil(len / EDGE.width)) : n);
   const add = (geom, m, cast = true, parent = group) => {
     const me = new THREE.Mesh(geom, m);
     me.castShadow = cast;
@@ -462,9 +470,10 @@ export function buildBag(st, group) {
   }
 
   if (bucket) {
-    const wall = wallGeometry(R1, R2, H, { rows: q ? Math.ceil(H / 0.4) : 18, lift: wallOut });
     const slant = Math.hypot(H, R2 - R1);
-    shell(wall, 'body', group, 'wall', (v) => 2 * Math.PI * (R1 + ((R2 - R1) * v) / slant));
+    const wall = wallGeometry(R1, R2, H, { rows: q ? Math.ceil(H / 0.4) : cellsFor('body', 18, slant), lift: wallOut });
+    // (its rim, its foot round the base and its back seam are cut edges; the base is turned under, out of sight)
+    shell(worn(wall, 'body'), 'body', group, 'wall', (v) => 2 * Math.PI * (R1 + ((R2 - R1) * v) / slant));
     dim(wall);
     const base = new THREE.CircleGeometry(R1, 96), bu = base.attributes.uv;
     base.rotateX(Math.PI / 2); // faces down; its lining faces up, into the bag
@@ -495,12 +504,26 @@ export function buildBag(st, group) {
     }
   } else {
     // (a panel that settles follows its edge's curve: across, no cell of it is wider than a centimetre)
-    const nx = Math.max(fine(36, g.W), settled ? Math.ceil(Math.max(g.W, g.Wt)) : 0), ny = fine(28, H);
+    const wide = Math.max(g.W, g.Wt), either = burn('body') || burn(backPart) ? 'body' : null;
+    const nx = Math.max(fine(36, g.W), settled ? Math.ceil(wide) : 0, either ? Math.ceil(wide / EDGE.width) : 0), ny = Math.max(fine(28, H), either ? Math.ceil(H / EDGE.width) : 0);
     const frontG = panelGeometry(poly, { z: 0, dir: 1, nx, ny, lift: frontZ });
     // the back; under a rounded flap its arch moves with the lid, so it is a piece of its own
     const [backLow, backArch] = domeLid ? splitAt(backPoly, g.back.spring) : [backPoly, null], backOut = (x, y) => -backZ(x, y) - D / 2;
     const backG = panelGeometry(backLow, { z: -D / 2, dir: -1, nx, ny, lift: backOut });
-    if (backArch) shell(panelGeometry(backArch, { z: -D / 2, dir: -1, nx, ny: fine(16, g.topR), lift: backOut }), backPart, lid, 'back');
+    // Which of a panel's edges are cut: sewn edge to edge, all of them; with the seams sewn in, only its top edge,
+    // from where a rounded top springs. A pouch is sewn and turned, and its top is a zip. Under a flap the back is
+    // not cut along its top: it runs on into the lid (and a rounded lid's back creases there).
+    const topOf = (side) => (dome ? side.spring : H), ys = g.back.spring;
+    if (!pouch) {
+      worn(frontG, 'body', sewnIn ? (x, y) => y > topOf(g.front) - 1e-3 : null);
+      if (!flap) worn(backG, backPart, sewnIn ? (x, y) => y > topOf(g.back) - 1e-3 : null);
+      else if (!sewnIn) worn(backG, backPart, (x, y) => y < (dome ? ys : H) - 1e-3);
+    }
+    if (backArch) {
+      const arch = panelGeometry(backArch, { z: -D / 2, dir: -1, nx, ny: Math.max(fine(16, g.topR), cellsFor(backPart, 0, H - ys)), lift: backOut });
+      if (!sewnIn) worn(arch, backPart, (x, y) => y > ys + 1e-3);
+      shell(arch, backPart, lid, 'back');
+    }
     shell(frontG, 'body', group, 'front');
     shell(backG, backPart, group, 'back');
     if (!pouch) { dim(frontG); dim(backG); }
@@ -510,7 +533,8 @@ export function buildBag(st, group) {
     if (pouch) bead(path.map(([x, y]) => [x, y, 0]), D / 2 + 0.06, leather('body'), false, group, 0.25 * (D / 2 + 0.06));
     else {
       const gPuff = puffOf('sides') * Math.min(H, 2 * D) * 0.6;
-      const gus = gussetGeometry(path, D, { puff: gPuff });
+      // (the gusset's two long edges are its seams; its two ends, at the top, are cut edges however it is sewn)
+      const gus = worn(gussetGeometry(path, D, { puff: gPuff, nz: cellsFor('sides', 12, D) }), 'sides', sewnIn ? (x, y) => y > topOf(g.front) - 1e-3 : null);
       shell(gus, 'sides', group, 'gusset');
       dim(gus);
       // the seams: a painted bead where panel and gusset meet, a leather welt, (turned) only a softened corner,
@@ -580,11 +604,15 @@ export function buildBag(st, group) {
       // the strip over the top, and the flap, joined along the curve like the bag's other seams
       const [mE, rE] = isC('flap') ? [leather('flap'), 0.5 * tF] : [edgePaint('flap'), 0.55 * tF], lift = yTop - H, zF = D / 2 + gap;
       // (the strip runs on a little past the curve, down to the head of the gusset, as its pattern piece does)
-      const past = Math.max(0, g.back.spring - spring - 1.2 * tF), over = densify([springPoint(g.back, 1, 0, past), ...topPath(g.back), springPoint(g.back, -1, 0, past)], 0.5).map(([x, y]) => [x, y + lift]), strip = gussetGeometry(over, D + gap);
+      const past = Math.max(0, g.back.spring - spring - 1.2 * tF), over = densify([springPoint(g.back, 1, 0, past), ...topPath(g.back), springPoint(g.back, -1, 0, past)], 0.5).map(([x, y]) => [x, y + lift]), strip = gussetGeometry(over, D + gap, { nz: cellsFor('flap', 12, D + gap) });
       strip.translate(0, 0, gap / 2);
-      shell(strip, 'flap', lid, 'lid');
+      // (its two long edges are seams, to the back's arch and to the flap; its two ends are cut)
+      shell(worn(strip, 'flap', sewnIn ? (x, y, z) => z > -D / 2 + 1e-3 && z < zF - 1e-3 : null), 'flap', lid, 'lid');
       const dense = !!qFlap, seamR = (isC('flap') ? 0.45 : st.seamType === 'welted' ? 1.6 : st.seamType === 'turned' ? 0.4 : 0.9) * tF, seamM = isC('flap') || st.seamType !== 'edge' ? leather('flap') : mE;
-      shell(panelGeometry(fo, { z: 0, dir: 1, nx: dense ? Math.ceil(g.Wt / 0.4) : 36, ny: dense ? Math.ceil(g.F / 0.4) : 22, lift: flapZ }), 'flap', lid, 'flap');
+      // (the flap is sewn to the strip along the curve, and hangs free from where the curve springs)
+      const free = springPoint(g.back, 1)[1] + lift, [fy0, fy1] = yRange(fo);
+      const flapP = panelGeometry(fo, { z: 0, dir: 1, nx: dense ? Math.ceil(g.Wt / 0.4) : cellsFor('flap', 36, g.Wt), ny: dense ? Math.ceil(g.F / 0.4) : cellsFor('flap', 22, fy1 - fy0), lift: flapZ });
+      shell(worn(flapP, 'flap', sewnIn ? (x, y) => y < free + 1e-3 : null), 'flap', lid, 'flap');
       for (const z of [-D / 2, zF]) bead(over.map(([x, y]) => [x, y, z]), seamR, seamM, false, lid);
       for (const [x, y] of [over[0], over.at(-1)]) bead([[x, y, -D / 2], [x, y, zF]], rE, mE, false, lid);
       // the flap's own cut edge: down one side, round the bottom and up the other
@@ -616,6 +644,8 @@ export function buildBag(st, group) {
       const keepOff = BOBBLE.b + BOBBLE.clear, placeOf = (p) => { const [v] = P.locate(p[1], p[2]); return v < P.L1 + keepOff ? null : v < P.sA - keepOff ? 'lid' : v < P.sB + keepOff ? null : 'flap'; };
       const skin = sheetGeometry(rows, nx, span, (x, v) => onSheet(x, v).p, (x, v) => [x, tip + P.S - v]);
       if (typeOf('flap') === 'bobble') bobbled.push({ geom: skin, part: 'flap', parent: sheet.group, place: placeOf, around: null });
+      // (its first row lies on the top of the back, where the leather runs on: every other edge of it is cut)
+      { const [by, bz] = P.at(0); worn(skin, 'flap', (x, y, z) => Math.hypot(y - by, z - bz) > 1e-3); }
       // Its two sides are two skins on the one shape, in unlined crochet too. The inside throws a shadow, as the
       // grain side does, but takes none: the shadow is a blurred one, which inside a curve takes the leather round
       // a spot for something in front of it, and would darken the inside of the bent flap in ragged bands.
@@ -764,9 +794,12 @@ export function buildBag(st, group) {
   const arch = (a, y0, h, n = 16) => Array.from({ length: n + 1 }, (_, i) => { const f = (Math.PI * i) / n; return [-a * Math.cos(f), y0 + h * Math.sin(f)]; });
   const smooth = (pts, z = 0) => new THREE.CatmullRomCurve3(pts.map(([x, y]) => new THREE.Vector3(x, y, z)), false, 'centripetal');
   // a flat strap through pts (each [x, y, z]), its face looking along ups, stitched down both edges on both faces
-  // (crochet is not stitched)
-  const band = (pts, ups, width, part, stitched = true, parent = group) => {
-    add(bandGeometry(pts, ups, width, bandT), leather(part), true, parent);
+  // (crochet is not stitched). ends: whether its first and its last end are cut off, as an end sewn down on the bag
+  // is, rather than running on into a ring or the next length of the strap.
+  const band = (pts, ups, width, part, stitched = true, parent = group, ends = [false, false]) => {
+    const strap = bandGeometry(pts, ups, width, bandT);
+    if (burn(part)) bandWear(strap, pts.length, { ends });
+    add(strap, leather(part), true, parent);
     const es = Math.min(e, width * 0.3), fr = bandFrames(pts, ups);
     if (stitched && !cStrap && width - 2 * es > 0.3) for (const s of [1, -1]) for (const k of [1, -1]) {
       linesOf(parent).push({
@@ -811,10 +844,11 @@ export function buildBag(st, group) {
       const below = (pts) => pts.filter((p) => p[1] < Ht - 0.05);
       const [hp, hi] = hinge(group, Ht, zs * zr, [[-a, Ht, zs * zr], [a, Ht, zs * zr]]);
       for (const x of [-a, a]) room(zs > 0 ? 'front' : 'back', boxRoom(x - sw / 2, x + sw / 2, Ht - 4, Ht + 1));
-      for (const tail of [[...below(all.slice(0, i0)), [-a, Ht]], [[a, Ht], ...below(all.slice(i1 + 1))]]) {
+      // (each tail runs from its end sewn down on the panel up to the top edge, or from the top edge down to its end)
+      for (const [tail, ends] of [[[...below(all.slice(0, i0)), [-a, Ht]], [true, false]], [[[a, Ht], ...below(all.slice(i1 + 1))], [false, true]]]) {
         const pts = lay(tail);
         if (chain) chainAlong(pts);
-        else band(pts, ups(pts), sw, 'strap');
+        else band(pts, ups(pts), sw, 'strap', true, group, ends);
       }
       const top = lay([[-a, Ht], ...all.slice(i0, i1 + 1), [a, Ht]]);
       if (chain) chainAlong(top, hi);
@@ -837,7 +871,7 @@ export function buildBag(st, group) {
     for (const sx of [1, -1]) {
       const tab = densify([[Hs - 3, 0], [yb + 0.15, 0]], 0.4).map(([y]) => [sx * (outside(y) + bandT / 2 + 0.1), y, 0]);
       const tw = Math.min(sw * 0.9, D > 2 ? D - 0.6 : sw);
-      band(tab, tab.map(() => [sx, 0, 0]), tw, 'strap', false);
+      band(tab, tab.map(() => [sx, 0, 0]), tw, 'strap', false, group, [true, false]); // its foot is sewn down; its head turns over the ring
       room(bucket ? 'wall' : 'gusset', boxRoom(sx > 0 ? 0 : -Infinity, sx > 0 ? Infinity : 0, Hs - 3, Hs + 2, -tw / 2, tw / 2));
       // the D-ring: its curve rises from the bar's back end over to its front end, and the bar closes it
       const ring = Array.from({ length: 25 }, (_, i) => { const f = Math.PI - (Math.PI * i) / 24; return [sx * xr, yb + hw * Math.sin(f), hw * Math.cos(f)]; });
@@ -1086,6 +1120,7 @@ export function buildBag(st, group) {
   const pose = (v) => { for (const f of poses) f(v); };
   pose(0);
   withUv2(group);
+  withWear(group);
   freeUnused();
   // slouch: the move a soft bag has made in settling ({ at(x, y, z) → where that point of the bag as cut now is }), or null
   return { strapTop, pose, opens: flap ? 'flap' : pouch ? 'zip' : bucket ? 'top' : 'handles', slouch: settled };

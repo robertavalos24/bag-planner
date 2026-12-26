@@ -3,6 +3,8 @@
 // follows the grain as a glaze does, and how deep its hollows lie (ambient occlusion, which three.js reads from
 // a second uv set: withUv2 gives a geometry one). Textures are laid out in centimetres: a surface's uv is in cm and the
 // texture repeats every tileOf(type) cm. Centred grains (an alligator belly) have their middle at uv (0, 0).
+// Some carry a picture over their dye, wider than the grain's repeat (a python's markings, suede's nap, a hide's
+// own clouds of tone), and those also darken towards a burnished edge, by the `wear` each point of a piece is given.
 import * as THREE from 'three';
 import { MAT, tileOf } from './data.js';
 import { grainCanvas, normalOf, roughOf, aoOf, crestTone, markingsOf, markingsSpan } from './grain.js';
@@ -23,9 +25,10 @@ function tex(canvas, type, srgb) {
 // time a material of its kind is drawn: on the bag, on a swatch or on a sample. So the materials here are of as few
 // kinds as their looks allow. Every leather carries the same set: its hollows, and a glaze that follows the grain
 // and thins in the hollows. One that has no hollows takes this plain white picture for them, which leaves the
-// light as it is; one that has no glaze has a thin, rough coat for its lustre. Python is a kind of its own for its
-// markings, the yarns (which catch the light in another way) are a third, and suede, as soft as yarn and with the
-// streaks of its nap for markings, is a fourth.
+// light as it is; one that has no glaze has a thin, rough coat for its lustre. The leathers with a picture laid over
+// their dye are a kind of their own (python for its markings, vegetable-tanned and tumbled leather for the tone of
+// their hide), the yarns (which catch the light in another way) are a third, and suede, as soft as yarn and with
+// the streaks of its nap for markings, is a fourth.
 const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
 
 // How closely the glaze follows the grain: it lies over big scales and dips between them, but smooths over
@@ -41,10 +44,19 @@ export const LUSTRE = { coat: 0.24, rough: 0.45, finer: 0.5 };
 const GLAZE = 0.16; // how rough a true glaze is
 const coatOf = (L, soft) => (soft ? [0, GLAZE] : L.clear >= LUSTRE.coat ? [L.clear, GLAZE] : [LUSTRE.coat, LUSTRE.rough - LUSTRE.finer * L.clear]);
 
-// A python's markings, or the streaks of suede's nap, laid over the dye: one picture for every material of the
-// kind, as it is the same for all dyes. It covers more of a surface than one repeat of the grain (markingsSpan cm
-// each way), so the material's shader looks it up that much more slowly than its other maps, and multiplies it into
-// the colour (the picture is in screen colours, as the dye's is).
+// A maker rubs the cut edge of vegetable-tanned leather until it is dark and smooth (no other leather here
+// burnishes: their edges are painted), and the leather beside the edge darkens with it. BURNISH: what such a
+// leather's dye is multiplied by at the edge itself, in linear light: about the tone of its painted edge, and
+// browner. How near an edge each point of a piece is, is its `wear`, from 0 to 1 (burnish.js).
+export const BURNISH = { vegtan: [0.5, 0.44, 0.38] };
+export const burnishes = (type) => type in BURNISH;
+const UNWORN = [1, 1, 1];
+
+// A python's markings, the streaks of suede's nap, or the clouds of a hide's tone, laid over the dye: one picture
+// for every material of the kind, as it is the same for all dyes. It covers more of a surface than one repeat of
+// the grain (markingsSpan cm each way), so the material's shader looks it up that much more slowly than its other
+// maps, and multiplies it into the colour (the picture is in screen colours, as the dye's is). The same shader
+// darkens the dye towards a burnished edge: by the square of each point's wear, so most at the edge and soon none.
 const laid = {};
 function withMarkings(m, type) {
   const picture = markingsOf(type);
@@ -55,15 +67,20 @@ function withMarkings(m, type) {
     marks.wrapS = marks.wrapT = THREE.RepeatWrapping;
     marks.anisotropy = 8;
   }
-  const scale = tileOf(type) / markingsSpan(type);
+  const scale = tileOf(type) / markingsSpan(type), burnish = new THREE.Vector3(...(BURNISH[type] || UNWORN));
   m.onBeforeCompile = (shader) => {
     shader.uniforms.markMap = { value: marks };
     shader.uniforms.markScale = { value: scale };
+    shader.uniforms.burnish = { value: burnish };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float wear;\nvarying float vWear;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvWear = wear;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\nuniform sampler2D markMap;\nuniform float markScale;')
-      .replace('#include <map_fragment>', '#include <map_fragment>\n\tdiffuseColor.rgb *= sRGBToLinear( texture2D( markMap, vUv * markScale ) ).rgb;');
+      .replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\nuniform sampler2D markMap;\nuniform float markScale;\nuniform vec3 burnish;\nvarying float vWear;')
+      .replace('#include <map_fragment>', '#include <map_fragment>\n\tdiffuseColor.rgb *= sRGBToLinear( texture2D( markMap, vUv * markScale ) ).rgb;\n\tdiffuseColor.rgb *= mix( vec3( 1.0 ), burnish, vWear * vWear );');
   };
   m.customProgramCacheKey = () => 'markings';
+  m.userData.wears = true;
 }
 
 // A new material (with its own textures, which disposeMaterial frees) for leather or crochet type in colour col.
@@ -115,6 +132,14 @@ export function withUv2(root) {
   root.traverse((o) => {
     const g = o.isMesh && o.material && o.material.aoMap && o.geometry;
     if (g && g.attributes.uv && !g.attributes.uv2) g.setAttribute('uv2', g.attributes.uv);
+  });
+}
+// A material with markings reads a wear for each point of what it is drawn on: give every such mesh in root that
+// has none a wear of nothing all over
+export function withWear(root) {
+  root.traverse((o) => {
+    const g = o.isMesh && o.material && o.material.userData.wears && o.geometry;
+    if (g && g.attributes.position && !g.attributes.wear) g.setAttribute('wear', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count), 1));
   });
 }
 // Let a material go: free every texture it holds. Its compiled shader program stays with the renderer, which

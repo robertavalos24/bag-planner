@@ -250,12 +250,56 @@ function napCanvas(){
  x.putImageData(im,0,0);
  return c;
 }
+// A hide does not take its dye evenly: it is a shade deeper here and there, in broad soft clouds. Vegetable-tanned
+// leather, which has no pigment over it, shows that most; tumbled calf about half as much (`share`); a leather with
+// a pigment finish not at all. In one even tone, a panel of natural leather read as card. So these leathers have
+// markings too: clouds of two sizes (`clouds`: how many, how far across in cm, and how much they count), some
+// deeper and some paler than the hide about them, darkening the dye by `deep` at the deepest, with most of the hide
+// near the dye's own tone (`curve`: the higher, the more of it). They are laid out as python's markings are: over
+// `span` cm each way, as wide as the widest bag, so no two parts of a bag are alike, and they come round at the
+// edges without a seam.
+export const HIDE={span:60,px:128,clouds:[[44,[4.5,9],1],[70,[2,3.5],0.3]],deep:0.065,curve:1.7,share:{vegtan:1,tumbled:0.55}};
+// how much darker the hide is, in each pixel of its picture (row 0 is the foot of the layout), at its full share
+let hideD;
+function hideDepths(){
+ if(hideD)return hideD;
+ const {span:S,px:N,clouds,deep,curve}=HIDE,R=rnd(83),k=N/S,f=hideD=new Float32Array(N*N),at=([a,b])=>a+R()*(b-a);
+ for(const [count,size,weight] of clouds)for(let n=0;n<count;n++){
+  const cx=R()*S,cy=R()*S,w=at(size),amp=(R()<0.5?-1:1)*(0.5+0.5*R())*weight,reach=3*w;
+  for(let j=Math.floor((cy-reach)*k);j<=Math.ceil((cy+reach)*k);j++)for(let i=Math.floor((cx-reach)*k);i<=Math.ceil((cx+reach)*k);i++){
+   const dx=(i+0.5)/k-cx,dy=(j+0.5)/k-cy,e=(dx*dx+dy*dy)/(2*w*w);
+   if(e<4.5)f[(((j%N)+N)%N)*N+((i%N)+N)%N]+=amp*Math.exp(-e);
+  }
+ }
+ let lo=Infinity,hi=-Infinity;
+ for(let i=0;i<f.length;i++){if(f[i]<lo)lo=f[i];if(f[i]>hi)hi=f[i]}
+ for(let i=0;i<f.length;i++)f[i]=deep*Math.pow((f[i]-lo)/(hi-lo),curve);
+ return f;
+}
+// the tone a hide leaves the dye at (x, y) cm of a panel of leather `type`: 1 where it is as dyed (and everywhere on
+// a leather that shows none), less in a cloud
+export function hideTone(type,x,y){
+ const sh=HIDE.share[type];if(!sh)return 1;
+ const {span:S,px:N}=HIDE,f=hideDepths(),fx=x/S*N-0.5,fy=y/S*N-0.5,i0=Math.floor(fx),j0=Math.floor(fy),tx=fx-i0,ty=fy-j0;
+ const g=(i,j)=>f[(((j%N)+N)%N)*N+((i%N)+N)%N];
+ return 1-sh*((g(i0,j0)*(1-tx)+g(i0+1,j0)*tx)*(1-ty)+(g(i0,j0+1)*(1-tx)+g(i0+1,j0+1)*tx)*ty);
+}
+const hideC={};
+function hideCanvas(type){
+ if(hideC[type])return hideC[type];
+ const N=HIDE.px,f=hideDepths(),sh=HIDE.share[type],c=hideC[type]=canvas(N),x=c.getContext('2d'),im=x.createImageData(N,N);
+ // a picture's first row is its top
+ for(let j=0;j<N;j++)for(let i=0;i<N;i++){const o=(j*N+i)*4;im.data[o]=im.data[o+1]=im.data[o+2]=Math.round(255*(1-sh*f[(N-1-j)*N+i]));im.data[o+3]=255}
+ x.putImageData(im,0,0);
+ return c;
+}
 // how far a material's markings run before they come round again, in cm (0: it has none)
-export const markingsSpan=type=>type==='python'?MARKS.tiles*tileOf(type):type==='suede'?NAP.span:0;
+export const markingsSpan=type=>type==='python'?MARKS.tiles*tileOf(type):type==='suede'?NAP.span:HIDE.share[type]?HIDE.span:0;
 // a material's markings as a picture to multiply into the dye: white where they leave it as it is
 let marksC;
 export function markingsOf(type){
  if(type==='suede')return napCanvas();
+ if(HIDE.share[type])return hideCanvas(type);
  if(type!=='python')return null;
  if(marksC)return marksC;
  const {tiles:T,cols,rows,px:N}=MARKS,W=cols*T,Hh=rows*T,sw=N/W,rh=N/Hh;

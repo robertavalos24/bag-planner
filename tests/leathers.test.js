@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { LT, leatherFacts } from '../src/data.js';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { edgeSVG, inTurns, nextSample, pieceOutline } from '../src/leather-view.js';
+import { edgeSVG, inTurns, nextSample, pieceOutline, pieceGeometry } from '../src/leather-view.js';
 
 const C = '#a8692e';
 // the edge's top surface, left to right, as [x, y] in the drawing's 360 x 40 box
@@ -194,4 +194,14 @@ test('the samples up close are drawn in those turns, and none in the call that m
   assert.doesNotMatch(js, /function draw\(\)/, 'nothing draws every sample in one go any more');
   // the picture's view is worked out in one place, for the sample and for its plain shape
   assert.equal(js.match(/viewHeight\(/g).length, 2, 'used by the sample and by its plain shape');
+});
+
+// A leather that carries a picture over its dye (a hide, a python, suede's nap) also reads how worn each point of a
+// piece is, to darken a burnished edge (src/burnish.js). A sample is not burnished: its cut edge is drawn beside it.
+test('the sample piece is as dyed to its edge: it carries a wear of nothing for each of its points', () => {
+  const g = pieceGeometry(), wear = g.attributes.wear;
+  assert.ok(wear, 'the materials that read a wear find one');
+  assert.equal(wear.itemSize, 1);
+  assert.equal(wear.count, g.attributes.position.count);
+  assert.ok(Array.from(wear.array).every((w) => w === 0));
 });

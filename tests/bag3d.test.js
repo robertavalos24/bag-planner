@@ -10,6 +10,7 @@ import { sanitize } from '../src/design.js';
 import { geo } from '../src/pattern.js';
 import { EXPOSURE, KEY, dirOf } from '../src/studio.js';
 import { slump } from '../src/slouch.js';
+import { EDGE, outlineOf } from '../src/burnish.js';
 import { undo } from './support/as-cut.js';
 
 // The bag as it stands: a soft one has settled (src/slouch.js).
@@ -45,17 +46,20 @@ const points = (geom) => { const p = geom.attributes.position, out = []; for (le
 // The grid of the panel on one face of the bag (side 1 the front, -1 the back): the widest piece of the bag itself
 // (not a skin of shade laid on it) that lies wholly on that face, as rows of [x, y, z] from the bottom up, each row
 // from left to right, z measured out of the bag.
-function panel(group, side, g) {
+function facePiece(group, side, g) {
   let best = null;
   for (const m of meshes(group)) {
     if (m.isInstancedMesh || m.name || m.parent !== group) continue;
     const pts = points(m.geometry), zs = pts.map((p) => side * p[2]), xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
     if (Math.min(...zs) < g.D / 2 - 1e-6 || Math.max(...zs) > g.D / 2 + 3) continue;
     const wide = Math.max(...xs) - Math.min(...xs), high = Math.max(...ys) - Math.min(...ys);
-    if (high > 0.8 * g.H && (!best || wide > best.wide)) best = { wide, pts };
+    if (high > 0.8 * g.H && (!best || wide > best.wide)) best = { wide, pts, mesh: m };
   }
   assert.ok(best, 'the bag has a panel on that face');
-  return byHeight(best.pts.map(([x, y, z]) => [x, y, side * z])).map((r) => r.sort((a, b) => a[0] - b[0]));
+  return best;
+}
+function panel(group, side, g) {
+  return byHeight(facePiece(group, side, g).pts.map(([x, y, z]) => [x, y, side * z])).map((r) => r.sort((a, b) => a[0] - b[0]));
 }
 // how far a panel is from the same either side of its middle: nothing for a plain bow, which is even
 const uneven = (rows) => Math.max(...rows.map((r) => Math.max(...r.map((p, i) => Math.abs(p[2] - r[r.length - 1 - i][2])))));
@@ -821,4 +825,254 @@ test("on a face the lamp lights, a seat lies a little to the side away from the 
     });
   }
   assert.ok(lit > 50 && unlit > 50, `the front and the back of a tote: ${lit} lit, ${unlit} not`);
+});
+
+/* ---------- burnished edges ---------- */
+// Vegetable-tanned leather burnishes: a maker rubs its cut edges dark and smooth, and the leather beside an edge
+// darkens with it (src/burnish.js). Each point of a piece has a wear, which its material darkens the dye by: most at
+// a cut edge, none a little over a centimetre in. Where the leather is not cut (a back running on into its lid, a
+// seam sewn inside the bag) it is as dyed.
+const VEG = { ltype: 'vegtan', lcol: '#d8b98f' };
+const wearOf = (m) => Array.from(m.geometry.attributes.wear.array);
+// the pieces of a bag that are burnished anywhere, grain side out
+const burnished = (group) => meshes(group).filter((m) => !m.isInstancedMesh && m.material.side === THREE.FrontSide && m.geometry.attributes.wear && wearOf(m).some((w) => w > 0));
+// how far each point of a piece is from its outline (from the nearest of the outline's edges)
+function fromOutline(geom) {
+  const pts = points(geom).map((q) => new THREE.Vector3(...q)), { rim, edges } = outlineOf(geom.index.array, pts.length), line = new THREE.Line3(), on = new THREE.Vector3();
+  return pts.map((q) => { let best = Infinity; for (let e = 0; e < edges.length; e += 2) { line.set(pts[rim[edges[e]]], pts[rim[edges[e + 1]]]).closestPointToPoint(q, true, on); best = Math.min(best, on.distanceTo(q)); } return best; });
+}
+const reach = (d) => EDGE.panel * Math.max(0, 1 - d / EDGE.width);
+const about = (a, b, eps = 0.01) => Math.abs(a - b) < eps;
+
+test('a bag of vegetable-tanned leather darkens towards its cut edges: a panel is burnished all round, most at its edge and not at all a little over a centimetre in', () => {
+  const { group, g } = build({ style: 'tote', ...VEG });
+  for (const side of [1, -1]) {
+    const m = facePiece(group, side, g).mesh, wear = wearOf(m), from = fromOutline(m.geometry);
+    assert.equal(wear.length, m.geometry.attributes.position.count);
+    wear.forEach((w, i) => assert.ok(about(w, reach(from[i])), `${side > 0 ? 'front' : 'back'}, ${from[i].toFixed(2)} cm from its edge: ${w}`));
+    assert.ok(wear.filter((w) => w === 0).length > 0.6 * wear.length, 'most of the panel is as dyed');
+    assert.ok(about(Math.max(...wear), EDGE.panel, 1e-6), 'and its edge is burnished');
+  }
+});
+
+test('no other leather burnishes: one that shows its hide, its markings or its nap is as dyed all over, and the pieces of the rest carry no wear at all', () => {
+  for (const ltype of ['tumbled', 'python', 'suede']) {
+    const { group, g } = build({ style: 'tote', ltype }), m = facePiece(group, 1, g).mesh;
+    assert.equal(burnished(group).length, 0, ltype);
+    assert.equal(m.geometry.attributes.wear.count, m.geometry.attributes.position.count, ltype + ': its material reads a wear, and is given none');
+  }
+  for (const ltype of ['pebbled', 'box', 'croc', 'rib']) {
+    const { group, g } = build({ style: 'tote', ltype });
+    assert.equal(burnished(group).length, 0, ltype);
+    for (const side of [1, -1]) assert.equal(facePiece(group, side, g).mesh.geometry.attributes.wear, undefined, ltype + ': its material reads none, so its panels are given none');
+  }
+});
+
+test('every piece drawn in a leather that reads wear has one for each of its points, whatever the style and however the leathers are mixed', () => {
+  for (const style of ['tote', 'box', 'bucket', 'crossbody', 'tophandle', 'twohandle', 'pouch']) {
+    for (const design of [VEG, { ltype: 'tumbled' }, { ...VEG, TR: 8, seamType: 'welted' }, { ltype: 'pebbled', sidesT: 'vegtan', flapT: 'suede', strapT: 'vegtan' }, { ...VEG, strapT: 'rib', lining: 'suede', quilt: 'diamond' }]) {
+      const { group } = standing({ style, ...design });
+      let read = 0;
+      for (const m of meshes(group)) {
+        if (!m.material.userData.wears) continue;
+        read++;
+        const w = m.geometry.attributes.wear, what = `${style} ${JSON.stringify(design)}: a piece of ${m.geometry.type}`;
+        assert.ok(w && w.itemSize === 1 && w.count === m.geometry.attributes.position.count, what + ' has a wear for each point');
+        assert.ok(Array.from(w.array).every((x) => x >= 0 && x <= 1), what + ': from none to the edge itself');
+      }
+      if (design.ltype !== 'pebbled') assert.ok(read > 0, style + ': something reads it');
+    }
+  }
+});
+
+test("where the back runs on into the lid the leather is not cut: a flap bag's back is as dyed along its top, and so is the sheet where it leaves the back", () => {
+  for (const style of ['tophandle', 'crossbody']) {
+    const { group, g } = build({ style, ...VEG }), back = facePiece(group, -1, g).mesh, pts = points(back.geometry), wear = wearOf(back), clear = EDGE.width + 0.3;
+    const along = (pick) => pts.map((q, i) => (pick(q) ? wear[i] : null)).filter((w) => w !== null);
+    const top = along((q) => q[1] > g.H - 1e-3 && Math.abs(q[0]) < g.Wt / 2 - clear);
+    assert.ok(top.length > 10 && top.every((w) => w === 0), `${style}: the top of the back, clear of its corners, is as dyed`);
+    const foot = along((q) => q[1] < 1e-3);
+    assert.ok(foot.length > 10 && foot.every((w) => about(w, EDGE.panel, 1e-6)), `${style}: its base is a cut edge`);
+    const corners = along((q) => q[1] > g.H - 1e-3 && Math.abs(q[0]) > g.Wt / 2 - 1e-3);
+    assert.ok(corners.length === 2 && corners.every((w) => about(w, EDGE.panel, 1e-6)), `${style}: its sides are cut right up to the top`);
+    // the sheet: its first row lies on the top of the back
+    const sh = sheet(group, g), uv = sh.geom.attributes.uv, sp = points(sh.geom), sw = wearOf(sh.mesh), first = Math.max(...sp.map((q, i) => uv.getY(i))), tip = Math.min(...sp.map((q, i) => uv.getY(i)));
+    const on = (pick) => sp.map((q, i) => (pick(q, uv.getY(i)) ? sw[i] : null)).filter((w) => w !== null);
+    const start = on((q, v) => v > first - 1e-4 && Math.abs(q[0]) < g.Wt / 2 - clear);
+    assert.ok(start.length > 10 && start.every((w) => w === 0), `${style}: where the sheet leaves the back it is as dyed`);
+    const sides = on((q, v) => Math.abs(q[0]) > g.Wt / 2 - 1e-3 && v > tip + g.F);
+    assert.ok(sides.length > 10 && sides.every((w) => about(w, EDGE.panel, 1e-6)), `${style}: the lid's two sides are cut edges`);
+    const end = on((q, v) => v < tip + 1e-4);
+    assert.ok(end.length > 4 && end.every((w) => about(w, EDGE.panel, 1e-6)), `${style}: so is the flap's tip`);
+    // every point by how far it is from the sheet's cut edges (round the flap's corners too): all of its outline
+    // but its first row
+    const from = fromOutline(sh.geom);
+    let dyed = 0;
+    sp.forEach((q, i) => {
+      if (uv.getY(i) > first - clear) return; // (beside the first row, the outline is nearer than the nearest cut edge)
+      assert.ok(about(sw[i], reach(from[i])), `${style}: the sheet, ${from[i].toFixed(2)} cm from its edge: ${sw[i]}`);
+      if (!sw[i]) dyed++;
+    });
+    assert.ok(dyed > 0.5 * sp.length, `${style}: and between its edges the sheet is as dyed`);
+  }
+});
+
+// the gusset: the strip from the top of one side, under the base, to the top of the other
+const gusset = (group, g) => burnished(group).find((m) => {
+  if (m.parent !== group || m.name) return false;
+  const pts = points(m.geometry), zs = pts.map((q) => q[2]);
+  return Math.min(...zs) < -g.D / 2 + 1e-3 && Math.max(...zs) > g.D / 2 - 1e-3 && pts.some((q) => Math.abs(q[0]) < 1 && q[1] < 0.5) && pts.some((q) => q[1] > g.H - 0.1);
+});
+test('with welted or turned seams the cut edges are sewn inside the bag: only its top edge is burnished', () => {
+  for (const seamType of ['welted', 'turned']) {
+    const { group, g } = build({ style: 'tote', ...VEG, seamType });
+    for (const side of [1, -1]) {
+      const m = facePiece(group, side, g).mesh, pts = points(m.geometry), wear = wearOf(m);
+      // (from the top edge, which runs between the two top corners)
+      wear.forEach((w, i) => assert.ok(about(w, reach(Math.hypot(Math.max(0, Math.abs(pts[i][0]) - g.Wt / 2), g.H - pts[i][1]))), `${seamType}, ${side > 0 ? 'front' : 'back'} at ${pts[i].map((v) => v.toFixed(1))}: ${w}`));
+    }
+    const gus = gusset(group, g), gp = points(gus.geometry), gw = wearOf(gus);
+    gw.forEach((w, i) => assert.ok(about(w, reach(g.H - gp[i][1])), `${seamType}, the gusset at ${gp[i].map((v) => v.toFixed(1))}: ${w}`));
+  }
+  // a flap bag's back then has no cut edge at all (its top runs on into the lid); its front has its top edge, under
+  // the lid; and the lid and the flap, which are sewn to nothing, are cut all round as ever
+  for (const seamType of ['welted', 'turned']) {
+    const b = build({ style: 'crossbody', ...VEG, seamType }), back = facePiece(b.group, -1, b.g).mesh, front = facePiece(b.group, 1, b.g).mesh, fp = points(front.geometry);
+    assert.ok(wearOf(back).every((w) => w === 0), `${seamType}: the back of a flap bag is as dyed all over`);
+    wearOf(front).forEach((w, i) => assert.ok(about(w, reach(Math.hypot(Math.max(0, Math.abs(fp[i][0]) - b.g.Wt / 2), b.g.H - fp[i][1]))), `${seamType}: the front of a flap bag at ${fp[i].map((v) => v.toFixed(1))}: ${w}`));
+    assert.ok(burnished(b.group).includes(sheet(b.group, b.g).mesh), `${seamType}: the lid and the flap are burnished`);
+  }
+  // sewn edge to edge, the gusset is burnished down both its long edges too
+  const { group, g } = build({ style: 'tote', ...VEG }), gus = gusset(group, g), gp = points(gus.geometry), gw = wearOf(gus), from = fromOutline(gus.geometry);
+  gw.forEach((w, i) => assert.ok(about(w, reach(from[i])), `the gusset, ${from[i].toFixed(2)} cm from its edge: ${w}`));
+  assert.ok(gp.some((q, i) => q[1] < 1 && Math.abs(q[2]) > g.D / 2 - 1e-3 && about(gw[i], EDGE.panel, 1e-6)), 'under the base, along the seam');
+});
+
+// a flat strap is `rings` sections of 13 points, then the middle of each of its two ends
+const flatStraps = (group) => burnished(group).filter((m) => wearOf(m).some((w) => w === EDGE.strap));
+test("a flat strap is burnished round its two edges, with its faces as dyed; a handle's end sewn down on the bag is burnished across", () => {
+  const { group } = build({ style: 'tote', ...VEG }), straps = flatStraps(group), tails = straps.filter((m) => m.parent === group), arches = straps.filter((m) => m.parent !== group);
+  assert.equal(tails.length, 4, 'two ends of each of two handles lie on the bag');
+  assert.equal(arches.length, 2, 'and each handle stands between them');
+  for (const m of straps) {
+    const wear = wearOf(m), ring = wear.slice(0, -2);
+    assert.equal(ring.length % 13, 0);
+    assert.equal(ring.filter((w) => w === EDGE.strap).length, (ring.length / 13) * 8, 'the round of each edge, all along');
+  }
+  for (const m of tails) {
+    const pts = points(m.geometry), wear = wearOf(m), [a, b] = [pts.at(-2), pts.at(-1)], lowFirst = a[1] < b[1], low = lowFirst ? a : b;
+    assert.equal(wear.at(lowFirst ? -2 : -1), EDGE.strap, 'the end sewn down is cut across');
+    assert.equal(wear.at(lowFirst ? -1 : -2), 0, 'the end at the top edge runs on into the handle');
+    const faces = wear.slice(0, -2).map((w, i) => [w, pts[i][1] - low[1]]).filter(([w]) => w < EDGE.strap);
+    for (const [w, up] of faces) assert.ok(about(w, reach(up), 0.03), `a face ${up.toFixed(2)} cm up from the cut end: ${w}`);
+    assert.ok(about(Math.max(...faces.map(([w]) => w)), EDGE.panel, 1e-6), 'at the cut, as a panel at its edge');
+  }
+  for (const m of arches) {
+    const wear = wearOf(m);
+    assert.ok(wear.every((w) => w === 0 || w === EDGE.strap), 'neither end of the arch is cut: its faces are as dyed all along');
+    assert.equal(wear.at(-1) + wear.at(-2), 0);
+  }
+  // a shoulder strap runs from ring to ring; the two tabs that hold the rings are sewn down at their feet
+  const cross = build({ style: 'crossbody', ...VEG }), long = flatStraps(cross.group).filter((m) => m.userData.strap), tabs = flatStraps(cross.group).filter((m) => !m.userData.strap);
+  assert.equal(long.length, 1);
+  assert.ok(wearOf(long[0]).every((w) => w === 0 || w === EDGE.strap), 'the long strap is not cut across at a ring');
+  assert.equal(tabs.length, 2);
+  for (const m of tabs) {
+    const pts = points(m.geometry), wear = wearOf(m), lowFirst = pts.at(-2)[1] < pts.at(-1)[1];
+    assert.equal(wear.at(lowFirst ? -2 : -1), EDGE.strap, "a tab's foot is cut across");
+    assert.equal(wear.at(lowFirst ? -1 : -2), 0, 'its head turns over the ring');
+  }
+});
+
+test('a rolled handle, its loops and a welt are not burnished: only cut edges are', () => {
+  const { group } = build({ style: 'tophandle', ...VEG });
+  const worn = burnished(group).map((m) => m.geometry.type);
+  assert.ok(worn.length >= 3, 'the panels and the sheet are');
+  assert.ok(!worn.some((t) => t === 'TubeGeometry' || t === 'SphereGeometry' || /Box/.test(t)), 'no tube, ball or loop: ' + worn.join());
+  const pouch = build({ style: 'pouch', ...VEG });
+  assert.equal(burnished(pouch.group).length, 0, 'a pouch is sewn and turned, and its top is a zip: it has no cut edge to burnish');
+});
+
+test("a bucket's wall is burnished at its rim, round its base and down its back seam; its base, which is turned under, is not", () => {
+  const { group, g } = build({ style: 'bucket', ...VEG }), wall = burnished(group).find((m) => { const ys = points(m.geometry).map((q) => q[1]); return m.geometry.index && Math.max(...ys) > g.H - 1e-3 && Math.min(...ys) < 1e-3 && !wearOf(m).includes(EDGE.strap); });
+  assert.ok(wall, 'the wall is burnished');
+  const pts = points(wall.geometry), wear = wearOf(wall), from = fromOutline(wall.geometry);
+  wear.forEach((w, i) => assert.ok(about(w, reach(from[i])), `the wall, ${from[i].toFixed(2)} cm from its edge: ${w}`));
+  const pick = (f) => pts.map((q, i) => (f(q) ? wear[i] : null)).filter((w) => w !== null);
+  assert.ok(pick((q) => q[1] > g.H - 1e-3).every((w) => about(w, EDGE.panel, 1e-6)), 'its rim');
+  assert.ok(pick((q) => q[1] < 1e-3).every((w) => about(w, EDGE.panel, 1e-6)), 'round its base');
+  assert.ok(pick((q) => Math.abs(q[0]) < 1e-3 && q[2] < 0).every((w) => about(w, EDGE.panel, 1e-6)), 'down its back seam');
+  assert.ok(pick((q) => q[2] > 0 && q[1] > 3 && q[1] < g.H - 3).every((w) => w === 0), 'the front of the wall is as dyed');
+  const base = meshes(group).find((m) => m.geometry.type === 'CircleGeometry' && m.material.side === THREE.FrontSide);
+  assert.ok(wearOf(base).every((w) => w === 0), 'the base');
+});
+
+test('under a rounded lid the back creases where the curve springs: the leather is not cut there, on either side of the crease', () => {
+  const { group, g } = build({ style: 'tophandle', TR: 9, ...VEG }), ys = g.back.spring, clear = EDGE.width + 0.3;
+  const onBack = burnished(group).filter((m) => points(m.geometry).every((q) => q[2] < -g.D / 2 + 1e-6 && q[2] > -g.D / 2 - 3));
+  const low = onBack.find((m) => m.parent === group), arch = onBack.find((m) => m.parent !== group);
+  assert.ok(low && arch, 'the back below the crease, and its arch above, which goes up with the lid');
+  for (const [m, name] of [[low, 'below'], [arch, 'above']]) {
+    const pts = points(m.geometry), wear = wearOf(m), half = Math.max(...pts.filter((q) => Math.abs(q[1] - ys) < 1e-3).map((q) => q[0]));
+    const crease = pts.map((q, i) => (Math.abs(q[1] - ys) < 1e-3 && Math.abs(q[0]) < half - clear ? wear[i] : null)).filter((w) => w !== null);
+    assert.ok(crease.length > 8 && crease.every((w) => w === 0), `${name} the crease the leather is as dyed along it`);
+    assert.ok(about(Math.max(...wear), EDGE.panel, 1e-6), `${name} it, its cut edges are burnished`);
+  }
+  // sewn edge to edge, the arch is burnished along the curve where it meets the strip over the top
+  const crown = points(arch.geometry).map((q, i) => [q, wearOf(arch)[i]]).sort((a, b) => b[0][1] - a[0][1])[0];
+  assert.ok(about(crown[1], EDGE.panel, 1e-6), 'the crown of the arch');
+  // with the seams turned in, nothing of the arch is a cut edge, and the flap is cut only where it hangs free
+  const turned = build({ style: 'tophandle', TR: 9, ...VEG, seamType: 'turned' });
+  assert.ok(!burnished(turned.group).some((m) => m.parent !== turned.group && points(m.geometry).every((q) => q[2] < -g.D / 2 + 1e-6 && q[2] > -g.D / 2 - 3)), 'turned: the arch is as dyed');
+});
+
+test("over a rounded top the strip and the flap are sewn along the curve: sewn edge to edge those seams are burnished; turned in, only the strip's two ends and the flap's free edge are", () => {
+  const lidPieces = (b) => {
+    const on = burnished(b.group).filter((m) => m.parent !== b.group), zs = (m) => points(m.geometry).map((q) => q[2]);
+    return { strip: on.find((m) => Math.min(...zs(m)) < -b.g.D / 2 + 1e-3 && Math.max(...zs(m)) > b.g.D / 2), flap: on.find((m) => Math.min(...zs(m)) > 0) };
+  };
+  const edge = build({ style: 'tophandle', TR: 9, ...VEG }), sewn = lidPieces(edge);
+  assert.ok(sewn.strip && sewn.flap, 'both are burnished');
+  for (const [name, m] of Object.entries(sewn)) {
+    const wear = wearOf(m), from = fromOutline(m.geometry);
+    wear.forEach((w, i) => assert.ok(about(w, reach(from[i])), `the ${name}, sewn edge to edge, ${from[i].toFixed(2)} cm from its outline: ${w}`));
+  }
+  for (const seamType of ['welted', 'turned']) {
+    const b = build({ style: 'tophandle', TR: 9, ...VEG, seamType }), { strip, flap } = lidPieces(b), clear = EDGE.width + 0.3;
+    assert.ok(strip && flap, seamType + ': both still have cut edges');
+    // the strip: its two ends are its lowest points, one at each side of the bag
+    const sp = points(strip.geometry), sw = wearOf(strip), foot = Math.min(...sp.map((q) => q[1]));
+    sp.forEach((q, i) => {
+      if (q[1] < foot + 1e-3) assert.ok(about(sw[i], EDGE.panel, 1e-6), `${seamType}: the strip's end is cut`);
+      if (q[1] > foot + clear) assert.equal(sw[i], 0, `${seamType}: along its seams the strip is as dyed (${q.map((v) => v.toFixed(1))})`);
+    });
+    // the flap: sewn along the curve above where it springs, free below
+    const fp = points(flap.geometry), fw = wearOf(flap), tip = Math.min(...fp.map((q) => q[1])), crown = Math.max(...fp.map((q) => q[1]));
+    assert.ok(fp.some((q, i) => q[1] < tip + 1e-3 && about(fw[i], EDGE.panel, 1e-6)), `${seamType}: the flap's tip is cut`);
+    const top = fp.map((q, i) => (q[1] > crown - 1 && Math.abs(q[0]) < 3 ? fw[i] : null)).filter((w) => w !== null);
+    assert.ok(top.length > 2 && top.every((w) => w === 0), `${seamType}: along the curve, where it is sewn, the flap is as dyed`);
+  }
+});
+
+test('a piece that burnishes is meshed finely enough to show it: on a big bag no cell at a cut edge is wider than the burnish reaches; other leathers keep the grid they had', () => {
+  const big = { style: 'tote', W: 60, H: 50, D: 25 };
+  const gaps = (vals) => { const u = [...new Set(vals.map((v) => +v.toFixed(3)))].sort((a, b) => a - b); return { n: u.length - 1, widest: Math.max(...u.slice(1).map((v, i) => v - u[i])) }; };
+  const veg = build({ ...big, ...VEG }), box = build({ ...big, ltype: 'box' });
+  for (const side of [1, -1]) {
+    const rows = panel(veg.group, side, veg.g), top = rows.at(-1), across = Math.max(...top.slice(1).map((p, i) => p[0] - top[i][0])), up = gaps(rows.map((r) => r[0][1]));
+    assert.ok(across <= EDGE.width + 1e-6, `across a panel 60 cm wide: ${across.toFixed(2)} cm`);
+    assert.ok(up.widest <= EDGE.width + 1e-6, `up a panel 50 cm high: ${up.widest.toFixed(2)} cm`);
+    const plain = panel(box.group, side, box.g);
+    assert.equal(plain.at(-1).length - 1, 36, 'box calf keeps 36 cells across');
+    assert.ok(about(gaps(plain.map((r) => r[0][1])).widest, 50 / 28, 1e-3), 'and its 28 rows up, with a row through each point of its corners');
+  }
+  const deep = gaps(points(gusset(veg.group, veg.g).geometry).map((q) => q[2]));
+  assert.ok(deep.widest <= EDGE.width + 1e-6, `across a gusset 25 cm deep: ${deep.widest.toFixed(2)} cm`);
+  // a bag of the usual size keeps its grid, burnished or not
+  const usual = build({ style: 'tote', ...VEG });
+  assert.equal(panel(usual.group, 1, usual.g).at(-1).length - 1, 36);
+  assert.equal(gaps(points(gusset(usual.group, usual.g).geometry).map((q) => q[2])).n, 12);
+  // a tall bucket's wall
+  const tall = build({ style: 'bucket', W: 30, H: 50, ...VEG }), wall = burnished(tall.group).find((m) => { const y = points(m.geometry).map((q) => q[1]); return m.geometry.index && Math.max(...y) > tall.g.H - 1e-3 && Math.min(...y) < 1e-3 && !wearOf(m).includes(EDGE.strap); });
+  assert.ok(gaps(points(wall.geometry).map((q) => q[1])).widest <= EDGE.width + 1e-6, 'up a wall 50 cm high');
 });

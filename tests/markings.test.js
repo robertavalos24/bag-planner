@@ -1,8 +1,8 @@
 // Python's markings: blotches that follow the scales, laid out over an area large enough that no repeat shows on a bag.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MARKS, markTone, NAP, napTone, markingsSpan } from '../src/grain.js';
-import { tileOf } from '../src/data.js';
+import { MARKS, markTone, NAP, napTone, HIDE, hideTone, markingsSpan } from '../src/grain.js';
+import { MAT, tileOf, sliderFor } from '../src/data.js';
 
 const W = MARKS.cols * MARKS.tiles, H = MARKS.rows * MARKS.tiles;
 // how many of the layout's scales have the same tone as the scale dc columns and dr rows along
@@ -125,4 +125,72 @@ test('the nap is brushed up and down the panel: the tone drifts more slowly alon
   assert.ok(along / n > 0.4 * (across / n), 'a mottle of short strokes, not stripes');
   assert.ok(NAP.sway >= 0.5 && NAP.sway <= 0.9);
   assert.ok(across / n > 0.006, 'a centimetre across, the tone has changed enough to see');
+});
+
+// ---------- a hide's tone ----------
+// A hide does not take its dye evenly: it is a shade deeper here and there, in broad soft clouds. Vegetable-tanned
+// leather shows it most, tumbled calf about half as much, and a leather with a pigment finish not at all. Drawn in
+// one even tone, a panel of natural leather read as card. The clouds are laid out as python's markings are, over
+// more than the width of the widest bag, so no two parts of a bag are alike.
+const HSTEP = 1, HN = HIDE.span / HSTEP; // sampled every centimetre
+const hide = (type = 'vegtan', dx = 0, dy = 0) => { const v = []; for (let j = 0; j < HN; j++) for (let i = 0; i < HN; i++) v.push(hideTone(type, i * HSTEP + dx, j * HSTEP + dy)); return v; };
+
+test("a hide's tone is laid out over 60 cm each way, as wide as the widest bag, on the leathers that show it", () => {
+  assert.equal(HIDE.span, 60);
+  assert.ok(HIDE.span >= sliderFor('W', 'tote').max, 'no bag is wider than the layout');
+  assert.deepEqual(Object.keys(HIDE.share).sort(), ['tumbled', 'vegtan']);
+  for (const k of Object.keys(MAT)) assert.equal(markingsSpan(k), k === 'python' || k === 'suede' ? 40 : k === 'vegtan' || k === 'tumbled' ? 60 : 0, k);
+  // a leather with none keeps its dye as it is, everywhere
+  for (const k of ['pebbled', 'box', 'croc', 'python', 'suede', 'rib']) assert.equal(hideTone(k, 12.3, 45.6), 1, k);
+});
+
+test('the hide comes round after 60 cm without a seam, and 15 or 30 cm along it is another part of the hide', () => {
+  const here = hide();
+  for (const [dx, dy] of [[HIDE.span, 0], [0, HIDE.span], [-HIDE.span, -HIDE.span]]) {
+    const there = hide('vegtan', dx, dy);
+    here.forEach((v, i) => assert.ok(Math.abs(v - there[i]) < 1e-9, `the same ${dx}, ${dy} cm along`));
+  }
+  for (let t = 0.5; t < HIDE.span; t += 1) {
+    assert.ok(Math.abs(hideTone('vegtan', -0.05, t) - hideTone('vegtan', 0.05, t)) < 0.004, 'no seam at the side');
+    assert.ok(Math.abs(hideTone('vegtan', t, -0.05) - hideTone('vegtan', t, 0.05)) < 0.004, 'no seam at the top');
+  }
+  for (const [dx, dy] of [[15, 0], [0, 15], [15, 15], [30, 0], [0, 30], [30, 30]]) {
+    const a = alike(here, hide('vegtan', dx, dy));
+    assert.ok(a < 0.5, `${dx}, ${dy} cm along it is another part of the hide: ${a.toFixed(2)} alike`);
+  }
+});
+
+test('the tone drifts by a few hundredths: most of a hide is near its dye, and its deepest cloud is plain to see and no stain', () => {
+  const v = hide(), lo = Math.min(...v), hi = Math.max(...v);
+  assert.ok(hi <= 1 && hi > 0.995, `some of the hide is as dyed: ${hi}`);
+  // (deeper than this, a cloud on a pale leather read as a water mark)
+  assert.ok(lo >= 0.93 && lo < 0.955, `the deepest of it is a shade darker: ${lo}`);
+  assert.ok(mean(v) > 0.97 && mean(v) < 0.99, `on the whole the dye keeps its tone: ${mean(v)}`);
+  const deep = v.filter((x) => x < 0.97).length / v.length;
+  assert.ok(deep > 0.1 && deep < 0.4, `clouds here and there, not an even wash: ${deep}`);
+});
+
+test('tumbled calf shows its hide about half as much as vegetable-tanned leather, cloud for cloud', () => {
+  assert.equal(HIDE.share.vegtan, 1);
+  assert.ok(HIDE.share.tumbled >= 0.45 && HIDE.share.tumbled <= 0.65, 'about half: ' + HIDE.share.tumbled);
+  const a = hide('vegtan'), b = hide('tumbled');
+  a.forEach((x, i) => assert.ok(Math.abs(1 - b[i] - HIDE.share.tumbled * (1 - x)) < 1e-9));
+});
+
+test('the hide is in clouds: broad and soft, the same one way as the other, with no edge and no streak', () => {
+  let steepest = 0, across = 0, along = 0, n = 0;
+  for (let j = 0; j < HIDE.span; j += 0.5) for (let i = 0; i < HIDE.span; i += 0.5) {
+    const v = hideTone('vegtan', i, j);
+    steepest = Math.max(steepest, Math.abs(hideTone('vegtan', i + 0.1, j) - v), Math.abs(hideTone('vegtan', i, j + 0.1) - v));
+    across += Math.abs(hideTone('vegtan', i + 1, j) - v);
+    along += Math.abs(hideTone('vegtan', i, j + 1) - v);
+    n++;
+  }
+  assert.ok(steepest < 0.0022, `at most a fifth of a hundredth of the tone in a millimetre: ${steepest}`);
+  assert.ok(steepest > 0.0004, `and yet clouds, not a fog: ${steepest}`);
+  assert.ok(Math.abs(along / across - 1) < 0.2, `no grain to them: ${(along / n).toFixed(4)} in a centimetre up, ${(across / n).toFixed(4)} across`);
+  // a centimetre along, the hide is all but the same; a hand's width along, it has changed
+  const here = hide();
+  assert.ok(alike(here, hide('vegtan', 1, 0)) > 0.93, 'broad: ' + alike(here, hide('vegtan', 1, 0)).toFixed(3));
+  assert.ok(alike(here, hide('vegtan', 8, 0)) < 0.6, 'and not so broad that a panel is one cloud: ' + alike(here, hide('vegtan', 8, 0)).toFixed(3));
 });
